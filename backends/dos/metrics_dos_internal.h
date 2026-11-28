@@ -45,4 +45,13 @@ i32 dos_twips_to_row(i32 twips);
 i32 dos_col_to_twips(i32 col);
 i32 dos_row_to_twips(i32 row);
 
+/* The screen's code page (draw_dos.c): a full repaint is a frame,
+   begun and ended with these; frame_end loads the page the frame's
+   characters needed and answers WP_TRUE when it changed, for the caller
+   to paint again. reset puts 437 back, before the program leaves. */
+void dos_codepage_frame_begin(void);
+wp_bool dos_codepage_frame_end(void);
+u16 dos_codepage_shown(void);
+void dos_codepage_reset(void);
+
 #endif /* WP_DOS_METRICS_INTERNAL_H */

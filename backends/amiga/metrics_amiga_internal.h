@@ -76,4 +76,10 @@ typedef struct {
                                  draws an image, only measures text). */
 } amiga_gc;
 
+/* Text with Greek in it (draw_amiga.c, through glyphrun.h): draws at x,
+   baseline y in rp, its font tf already set, or measures only when gc is
+   NULL; answers the width in pixels. */
+i32 amiga_glyphrun(plat_gc *gc, struct RastPort *rp, struct TextFont *tf, i32 x, i32 y,
+                   const u8 *utf8, u32 len, u8 r, u8 g, u8 b);
+
 #endif /* WP_AMIGA_METRICS_INTERNAL_H */

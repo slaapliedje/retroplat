@@ -5,6 +5,7 @@
 #include <Fonts.h>
 #include <Resources.h>
 #include "platform.h"
+#include "glyphrun.h"
 #include "metrics_mac_internal.h"
 
 /* Phase 3: real QuickDraw font metrics, replacing the Phase 2
@@ -244,7 +245,12 @@ wp_status plat_measure_text(plat_font *f, const u8 *utf8, u32 len,
     GetPort(&savePort);
     SetPort(&g_metrics_port);
     select_font(mf);
-    px = TextWidth(buf, 0, (short)out_len);
+    if (rp_glyphrun_needed(utf8, n)) {
+        /* Greek: measured as draw_mac.c draws it (glyphrun.h). */
+        px = (short)mac_glyphrun(NULL, mf, 0, 0, utf8, n, 0, 0, 0);
+    } else {
+        px = TextWidth(buf, 0, (short)out_len);
+    }
     SetPort(savePort);
 
     *width_twips_out = mac_px_to_twips((i32)px);

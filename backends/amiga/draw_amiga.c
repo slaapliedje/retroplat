@@ -11,6 +11,7 @@
 
 #include "platform.h"
 #include "utf8.h"
+#include "glyphrun.h"
 #include "metrics_amiga_internal.h"
 
 /* T9.1a implemented only the encoding edge (plat_utf8_to_native/
@@ -136,6 +137,62 @@ static UBYTE rgb_to_pen(struct DrawInfo *dri, u8 r, u8 g, u8 b)
     return (UBYTE)dri->dri_Pens[(luminance < 384) ? TEXTPEN : SHINEPEN];
 }
 
+/* ---- Greek, which no Amiga font in ROM has ------------------------
+   Text with Greek in it goes through glyphrun.h: a capital the shape of
+   a Latin one is that letter in the font in use, everything else
+   retroplat's own glyph, scaled to the font's height, drawn over the
+   RastPort with plat_draw_mono. The glyphs take the style the font
+   really has (tf_Style): Text() draws no algorithmic bold or italic
+   here, so a face without one shows its text plain, and the Greek
+   beside it plain too. */
+
+typedef struct {
+    struct RastPort *rp;
+} amiga_gr_ctx;
+
+static i32 amiga_gr_text(void *ctx, const char *bytes, u32 n, i32 x, i32 y, wp_bool draw)
+{
+    amiga_gr_ctx *c = (amiga_gr_ctx *)ctx;
+
+    if (draw) {
+        Move(c->rp, (LONG)x, (LONG)y);
+        Text(c->rp, (STRPTR)bytes, (ULONG)n);
+    }
+    return (i32)TextLength(c->rp, (STRPTR)bytes, (ULONG)n);
+}
+
+static u8 amiga_gr_native(void *ctx, u32 cp)
+{
+    (void)ctx;
+    if ((cp >= 0x20 && cp < 0x7F) || (cp >= 0xA0 && cp <= 0xFF)) return (u8)cp;
+    return 0;
+}
+
+i32 amiga_glyphrun(plat_gc *gc, struct RastPort *rp, struct TextFont *tf, i32 x, i32 y,
+                   const u8 *utf8, u32 len, u8 r, u8 g, u8 b)
+{
+    amiga_gr_ctx c;
+    rp_glyphrun_face face;
+
+    c.rp = rp;
+    face.text = amiga_gr_text;
+    face.native = amiga_gr_native;
+    face.ctx = &c;
+    face.cellh = (i32)tf->tf_YSize;
+    /* Topaz, in ROM, is cut like the ST's fonts, its capitals the cell
+       above the baseline: sized by the cell. A disk or outline face has
+       room above its capitals, taken as three quarters of its ascent (CGTimes
+       at 13 pixels: 8 of 11), as on the Mac. */
+    face.cap = (tf->tf_Flags & FPF_ROMFONT) ? 0 : (((i32)tf->tf_Baseline + 1) * 3 + 2) / 4;
+    face.glyph_dy = 0;       /* Text() inks the pen's row: the baseline is on it */
+    face.thin = (wp_bool)(face.cap != 0);   /* a disk face's strokes are hairlines; topaz's are not */
+    face.style = 0;
+    if (tf->tf_Style & FSF_BOLD) face.style |= PLAT_STYLE_BOLD;
+    if (tf->tf_Style & FSF_ITALIC) face.style |= PLAT_STYLE_ITALIC;
+    if (tf->tf_Style & FSF_UNDERLINED) face.style |= PLAT_STYLE_UNDERLINE;
+    return rp_glyphrun_text(gc, &face, x, y, utf8, len, r, g, b);
+}
+
 wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
                           const u8 *utf8, u32 len, u8 r, u8 g, u8 b)
 {
@@ -165,6 +222,10 @@ wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
        punching holes in a paragraph's shading; MUI clears the object's
        background before every full redraw, so nothing is left behind. */
     SetDrMd(agc->rp, JAM1);
+    if (rp_glyphrun_needed(utf8, n)) {
+        (void)amiga_glyphrun(gc, agc->rp, af->tf, x, y, utf8, n, r, g, b);
+        return WP_OK;
+    }
     Move(agc->rp, (LONG)x, (LONG)y);
     Text(agc->rp, (STRPTR)buf, (ULONG)out_len);
     return WP_OK;

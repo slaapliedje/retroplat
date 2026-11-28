@@ -4,6 +4,7 @@
 #include <Quickdraw.h>
 #include "platform.h"
 #include "utf8.h"
+#include "glyphrun.h"
 #include "metrics_mac_internal.h"
 
 /* Mac Roman's upper half, as Unicode: 0x80 + i shows g_macroman_hi[i]
@@ -111,6 +112,59 @@ wp_status plat_native_to_utf8(const u8 *native, u32 len,
    backend yet -- so r/g/b are accepted but unused, same simplification
    draw_atari.c's own rgb_to_vdi_color makes explicit for its target. */
 
+/* ---- Greek, which the Mac's Roman fonts lack ----------------------
+   Text with Greek in it goes through glyphrun.h: a capital the shape of
+   a Latin one is that letter in the font in use, everything else
+   retroplat's own glyph, drawn with plat_draw_mono, sized to the face's
+   capitals -- a Mac face has room above them, and by its cell the Greek
+   came out taller than the Latin. A capital is taken as three quarters
+   of the ascent (Geneva and Chicago 12: 9 of 12). A letter's lowest
+   row is the one above the pen's, where on the ST and the Amiga it is
+   the pen's own: the glyphs go a row up. QuickDraw slants,
+   emboldens and underlines the Latin itself (TextFace), so the glyphs
+   take the same style. The current port's font is the one in use. */
+
+static i32 mac_gr_text(void *ctx, const char *bytes, u32 n, i32 x, i32 y, wp_bool draw)
+{
+    (void)ctx;
+    if (draw) {
+        MoveTo((short)x, (short)y);
+        DrawText((Ptr)bytes, 0, (short)n);
+    }
+    return (i32)TextWidth((Ptr)bytes, 0, (short)n);
+}
+
+static u8 mac_gr_native(void *ctx, u32 cp)
+{
+    u32 k;
+
+    (void)ctx;
+    if (cp >= 0x20 && cp < 0x7F) return (u8)cp;
+    for (k = 0; k < 128 && g_macroman_hi[k] != cp; k++) {}
+    return k < 128 ? (u8)(0x80 + k) : 0;
+}
+
+i32 mac_glyphrun(plat_gc *gc, const mac_font *mf, i32 x, i32 y,
+                 const u8 *utf8, u32 len, u8 r, u8 g, u8 b)
+{
+    rp_glyphrun_face face;
+    FontInfo info;
+
+    GetFontInfo(&info);
+    face.text = mac_gr_text;
+    face.native = mac_gr_native;
+    face.ctx = NULL;
+    face.cellh = (i32)info.ascent + (i32)info.descent;
+    face.cap = ((i32)info.ascent * 3 + 2) / 4;
+    face.glyph_dy = -1;      /* QuickDraw's letters stand on the row above the pen's */
+    face.thin = WP_TRUE;     /* Geneva's, Times', Chicago's strokes are hairlines */
+    face.style = 0;
+    if (mf->style & bold) face.style |= PLAT_STYLE_BOLD;
+    if (mf->style & italic) face.style |= PLAT_STYLE_ITALIC;
+    if (mf->style & underline) face.style |= PLAT_STYLE_UNDERLINE;
+    return rp_glyphrun_text(gc, &face, x, y, utf8, len, r, g, b);
+}
+
 wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
                           const u8 *utf8, u32 len, u8 r, u8 g, u8 b)
 {
@@ -137,7 +191,8 @@ wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
        plat_luma_percent, a fill's shade, which answers 0 for black and
        white alike and so drew all black text white. */
     if ((u32)r + (u32)g + (u32)b >= 384u) TextMode(srcBic);
-    DrawText(buf, 0, (short)out_len);
+    if (rp_glyphrun_needed(utf8, n)) (void)mac_glyphrun(gc, mf, x, y, utf8, n, r, g, b);
+    else DrawText(buf, 0, (short)out_len);
     TextMode(srcOr);
     return WP_OK;
 }

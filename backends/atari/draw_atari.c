@@ -4,7 +4,7 @@
 #include "platform.h"
 #include "utf8.h"
 #include "metrics_atari_internal.h"
-#include "greek_glyphs.h"
+#include "glyphrun.h"
 
 /* The Atari ST character set's upper half, as Unicode: 0x80 + i shows
    g_atari_hi[i]; 0 for a code not mapped here (the Hebrew block 0xC2-0xDC
@@ -32,19 +32,19 @@ static const u16 g_atari_hi[128] = {
     0x00B0, 0x2022, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x00B3, 0x00AF
 };
 
-/* The Greek block (greek_glyphs.h, from tools/greek_glyphs.txt): what
+/* The Greek block (glyphrun.h, from tools/greek_glyphs.txt): what
    draws cp, or NULL when it is not Greek. */
-static const gk_char *gk_find(u32 cp)
-{
-    u32 lo = 0, hi = GK_CHARS;
+typedef rp_gk_char gk_char;
+#define gk_find rp_gk_find
 
-    if (cp < 0x037E || (cp > 0x03CE && cp != 0x2126)) return NULL;
-    while (lo < hi) {
-        u32 mid = (lo + hi) / 2;
-        if (gk_chars[mid].cp == cp) return &gk_chars[mid];
-        if (gk_chars[mid].cp < cp) lo = mid + 1; else hi = mid;
-    }
-    return NULL;
+/* A lookalike's character (Unicode) in the Atari set. */
+static u8 atari_byte(u32 cp)
+{
+    u32 k;
+
+    if (cp < 0x80) return (u8)cp;
+    for (k = 0; k < 128 && g_atari_hi[k] != cp; k++) {}
+    return k < 128 ? (u8)(0x80 + k) : (u8)'?';
 }
 
 /* Unicode to the Atari set: ASCII as itself, a Greek capital the shape
@@ -78,7 +78,7 @@ wp_status plat_utf8_to_native(const u8 *utf8, u32 len,
             out[written++] = (u8)cp;
         } else if (gk_find(cp) != NULL && gk_find(cp)->glyph == 0 && gk_find(cp)->over == 0 &&
                    gk_find(cp)->pre == 0) {
-            out[written++] = gk_find(cp)->base;   /* a Latin lookalike: few enough to look up again */
+            out[written++] = atari_byte(gk_find(cp)->base);   /* a Latin lookalike: few enough to look up again */
         } else {
             u32 k;
             for (k = 0; k < 128 && g_atari_hi[k] != cp; k++) {}
@@ -134,38 +134,18 @@ static short rgb_to_vdi_color(u8 r, u8 g, u8 b)
 /* ---- Text, with the Greek the ST's font lacks ----------------------
    The ST's system font has a Greek block, but at 8x16 it sits two rows
    above the Latin letters' baseline (it was drawn for mathematics), and
-   it lacks most of the alphabet. So Greek is drawn from greek_glyphs.h
+   it lacks most of the alphabet. So Greek is drawn from glyphrun.h's glyphs
    wherever a document's text is: a capital the shape of a Latin one is
    that Latin one in the font in use, everything else a glyph of ours,
    scaled to the font's cell, with its tonos or dialytika drawn over it.
    The text is walked in runs: what the font has goes to v_gtext (or
    vqt_extent, measuring) in one call, a glyph of ours by itself. */
 
-#define GK_MAX_SCALE 8
-/* The glyph bitmap, drawn a band of rows at a time: 4 KB, room for a
-   screen glyph at 8x whole (128 rows of 8 words) and a band of a
-   printer's bigger ones. */
-#define GK_BUF_WORDS 2048
-static u16 g_gk_bits[GK_BUF_WORDS];
-
-/* How a glyph's source pixels land on the device:
-   rows   source rows, 16 (8x16) or 9 (8x8, from the row above the cell);
-   dh     device rows they span;
-   w8     device pixels 8 source columns span (a glyph's advance is
-          src * w8 / 8);
-   base   the device row, from the glyph's top, its baseline is on;
-   px     one source pixel's height: the underline's drop and thickness;
-   bold   how far right the second, emboldening, stroke goes.
-   On a screen every source pixel is s x s device pixels, s whole, so
-   the strokes stay even beside the system font's; on paper the glyph
-   is sized to the face exactly (gk_geometry), as wide as the printer's
-   pixel shape makes the ST's square-pixel 8x16 -- one pixel of
-   difference at 300 dpi is not to be seen, a quarter of a letter too
-   tall is. */
-typedef struct {
-    wp_bool big;
-    i32 rows, dh, w8, base, px, bold;
-} gk_geom;
+/* The geometry and the drawing are glyphrun.h's; how the ST sizes a
+   glyph on a printer is its own (gk_geometry). */
+typedef rp_gk_geom gk_geom;
+#define gk_adv rp_gk_advance_px
+#define gk_draw rp_gk_draw
 
 /* The geometry for a font whose cell is cellh device pixels, on vdi,
    its face selected. On a screen, 8x16 from a 12-pixel cell up and 8x8
@@ -182,7 +162,7 @@ typedef struct {
    3%). */
 static void gk_geometry(VdiHdl vdi, short cellh, gk_geom *gm)
 {
-    i32 um_x, um_y, s;
+    i32 um_x, um_y;
 
     if (atari_measuring_printer(&um_x, &um_y) && um_x > 0 && um_y > 0 && cellh > 0) {
         short minade, maxade, maxw, dist[5], eff[3];
@@ -205,66 +185,15 @@ static void gk_geometry(VdiHdl vdi, short cellh, gk_geom *gm)
         if (gm->px < 1) gm->px = 1;
         gm->bold = (gm->w8 + 4) / 8;
         if (gm->bold < 1) gm->bold = 1;
+        /* A printer face's strokes are a tenth or so of its capitals'
+           height; the ST-cut glyphs' are a sixth, and printed beside
+           Swiss they came out twice its weight (NB15 at 180 dpi):
+           drawn a source pixel wide, as on the Mac's and the Amiga's
+           disk fonts. */
+        gm->thin = WP_TRUE;
         return;
     }
-    gm->big = (wp_bool)(cellh >= 12);
-    s = gm->big ? ((i32)cellh + 8) / 16 : ((i32)cellh + 4) / 8;
-    if (s < 1) s = 1;
-    if (s > GK_MAX_SCALE) s = GK_MAX_SCALE;
-    gm->rows = gm->big ? 16 : 9;
-    gm->dh = gm->rows * s;
-    gm->base = (gm->big ? 14 : 8) * s - 1;
-    gm->w8 = 8 * s;
-    gm->px = s;
-    gm->bold = 1;
-}
-
-/* A glyph's advance in device pixels. */
-static i32 gk_adv(const gk_geom *gm, u8 gi)
-{
-    return ((i32)gk_advance[gi] * gm->w8 + 4) / 8;
-}
-
-/* Glyph gi (0-based) at x, its baseline on y, to geometry gm; leaning as
-   the VDI's skew leans the font when italic -- a pixel right for every
-   two rows above the baseline, left below it. Drawn in bands of rows
-   the bitmap buffer holds. */
-static void gk_draw(plat_gc *gc, u8 gi, const gk_geom *gm, wp_bool italic,
-                    i32 x, i32 y, u8 r, u8 g, u8 b)
-{
-    const u8 *src = gm->big ? gk_rows16[gi] : gk_rows8[gi];
-    i32 w = gm->w8;                       /* the 8 source columns' width */
-    i32 left = italic ? (gm->dh - gm->base) / 2 + 1 : 0;
-    i32 full = italic ? w + left + gm->base / 2 + 1 : w;
-    u32 wpr = (u32)(full + 15) / 16;
-    i32 top = y - gm->base;
-    i32 band, oy0, oy, px;
-
-    if (wpr > GK_BUF_WORDS) return;
-    band = (i32)(GK_BUF_WORDS / wpr);
-    for (oy0 = 0; oy0 < gm->dh; oy0 += band) {
-        i32 n = gm->dh - oy0 < band ? gm->dh - oy0 : band;
-        wp_bool ink = WP_FALSE;
-        for (oy = 0; oy < n; oy++) {
-            u16 *row = g_gk_bits + (u32)oy * wpr;
-            u8 bits = src[(oy0 + oy) * gm->rows / gm->dh];
-            i32 lean = 0;
-            memset(row, 0, wpr * sizeof(u16));
-            if (bits == 0) continue;
-            ink = WP_TRUE;
-            if (italic) {
-                i32 d = gm->base - (oy0 + oy);
-                lean = d >= 0 ? d / 2 : -((1 - d) / 2);
-            }
-            for (px = 0; px < w; px++) {
-                if (bits & (0x80u >> (u32)(px * 8 / w))) {
-                    i32 at = px + left + lean;
-                    if (at >= 0 && at < full) row[at / 16] |= (u16)(0x8000u >> (u32)(at % 16));
-                }
-            }
-        }
-        if (ink) (void)plat_draw_mono(gc, x - left, top + oy0, full, n, g_gk_bits, wpr, r, g, b);
-    }
+    rp_gk_screen_geometry((i32)cellh, gm);
 }
 
 /* The width vqt_extent gives text, in pixels -- upright: a slanted
@@ -322,7 +251,7 @@ i32 atari_text_run(VdiHdl vdi, plat_gc *gc, const atari_font *af, short cellh,
         if (e == NULL || (e->glyph == 0 && e->over == 0 && e->pre == 0)) {
             u8 one = 0;
             u32 got = 0;
-            if (e != NULL) one = e->base;
+            if (e != NULL) one = atari_byte(e->base);
             else (void)plat_utf8_to_native(utf8 + pos, n, &one, 1, &got, NULL);
             if (e == NULL && got == 0) one = '?';
             if (seg_n + 1 >= sizeof(seg)) GK_FLUSH();
@@ -346,7 +275,7 @@ i32 atari_text_run(VdiHdl vdi, plat_gc *gc, const atari_font *af, short cellh,
                 }
             } else {
                 char one[2];
-                one[0] = (char)e->base;
+                one[0] = (char)atari_byte(e->base);
                 one[1] = '\0';
                 w = extent_px(vdi, af, one);
                 if (gc != NULL) v_gtext(vdi, (short)x, (short)y, one);

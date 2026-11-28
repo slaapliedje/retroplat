@@ -14,6 +14,7 @@
 #include <diskfont/diskfont.h>
 
 #include "platform.h"
+#include "glyphrun.h"
 #include "metrics_amiga_internal.h"
 
 /* T9.2: real graphics.library/diskfont.library metrics, replacing the
@@ -399,6 +400,12 @@ wp_status plat_measure_text(plat_font *f, const u8 *utf8, u32 len,
     }
 
     SetFont(&g_metrics_rp, af->tf);
+    if (rp_glyphrun_needed(utf8, n)) {
+        /* Greek: measured as draw_amiga.c draws it (glyphrun.h). */
+        *width_twips_out = amiga_px_to_twips_x(amiga_glyphrun(NULL, &g_metrics_rp, af->tf, 0, 0,
+                                                              utf8, n, 0, 0, 0));
+        return WP_OK;
+    }
     px_width = TextLength(&g_metrics_rp, (CONST_STRPTR)buf, (ULONG)out_len);
 
     *width_twips_out = amiga_px_to_twips_x((i32)px_width);

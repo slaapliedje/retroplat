@@ -54,4 +54,10 @@ typedef struct {
     WindowPtr window;
 } mac_gc;
 
+/* Text with Greek in it (draw_mac.c, through glyphrun.h), in the current
+   port with mf's font selected: draws at x, baseline y, or measures only
+   when gc is NULL; answers the width in pixels. */
+i32 mac_glyphrun(plat_gc *gc, const mac_font *mf, i32 x, i32 y,
+                 const u8 *utf8, u32 len, u8 r, u8 g, u8 b);
+
 #endif /* WP_MAC_METRICS_INTERNAL_H */

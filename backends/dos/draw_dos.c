@@ -1,17 +1,16 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 #include <stddef.h>
 #include <i86.h>
+#include <string.h>
 #include "platform.h"
 #include "utf8.h"
 #include "metrics_dos_internal.h"
 
-/* No real DOS-code-page (CP437) mapping table yet -- ASCII (0x00-0x7F)
-   passes through unchanged, and every other codepoint becomes a single
-   '?' fallback byte, counted in *unmapped_count. The same honest,
-   already-accepted "ASCII-first, extended-range best-effort" scope
-   platform/atari/draw_atari.c's own identical comment documents for
-   its own high-ASCII gap -- a real CP437 table is a documented future
-   improvement here too, not a silent one. */
+#include "dos_codepages.h"
+
+/* plat_utf8_to_native and plat_native_to_utf8 are code page 437, the
+   PC's own: what DOS files and printers take. The SCREEN may differ --
+   see "The screen's code page" below. */
 /* Code page 437's upper half, 0x80-0xFF, as Unicode: the PC's accented
    letters, box-drawing characters and symbols. */
 static const u16 g_cp437_hi[128] = {
@@ -100,6 +99,220 @@ wp_status plat_native_to_utf8(const u8 *native, u32 len,
     return WP_OK;
 }
 
+/* ------------------------------------------------------------------ */
+/* The screen's code page                                               */
+/* ------------------------------------------------------------------ */
+
+/* A script code page 437 has no room for -- Greek -- is shown the way a
+   DOS machine sold for it showed it: by its own code page (737) loaded
+   into the adapter's font, the same as KEYB/DISPLAY.SYS did. 737 keeps
+   437's box drawing and symbols where they were, so the screen's frame
+   is untouched; what it gives up is 437's accented Latin letters, which
+   draw as their plain letters while it is loaded.
+
+   Which page is loaded follows what is on the screen. Every full
+   repaint (the shell's redraw_screen) is a frame: dos_codepage_frame_
+   begin, then the drawing, which notes each character 437 lacks and a
+   page has, then dos_codepage_frame_end, which loads the page the frame
+   needed -- or 437 again, when it needed none -- and answers whether it
+   did, so the shell paints once more with it. Characters drawn between
+   frames show what the loaded page has, and the next frame settles it.
+
+   The font is built, not shipped: the ROM's own 437 font (INT 10h
+   AX=1130h), with the bytes where the page differs drawn from it by
+   dos_codepages.h's recipes -- a ROM character the same shape, or one
+   of tools/dos_greek_glyphs.txt's drawings, with its accent -- and
+   loaded with AX=1100h, which leaves the mode and the screen alone.
+   VGA (8x16 cells) and EGA (8x14) can; CGA, MDA and Hercules have the
+   font in ROM, and keep the plain-letter fallback. */
+
+static u8 g_screen_page;       /* 0: 437; n: dos_codepages[n - 1] */
+static u8 g_frame_need;        /* bit n-1: the frame drew a character only page n has */
+static u8 g_font_rows = 0xFF;  /* the adapter's cell height, 0 when its font is ROM, 0xFF not asked */
+static u8 g_font_buf[128 * 16];
+
+static u8 page_slot(const u16 *hi, u32 cp)
+{
+    u32 k;
+
+    for (k = 0; k < 128; k++) {
+        if (hi[k] == cp) return (u8)(0x80 + k);
+    }
+    return 0;
+}
+
+/* One character for the screen, in the loaded page; notes the pages
+   that have it when 437 does not. */
+static u8 screen_byte(u32 cp, u32 *unmapped)
+{
+    const u16 *cur = g_screen_page == 0 ? g_cp437_hi : dos_codepages[g_screen_page - 1].hi;
+    u8 b;
+    u8 f;
+
+    if (cp <= 0x7F) return (u8)cp;
+    if (page_slot(g_cp437_hi, cp) == 0) {
+        u8 i;
+        for (i = 0; i < DOS_CODEPAGE_COUNT; i++) {
+            if (page_slot(dos_codepages[i].hi, cp) != 0) g_frame_need |= (u8)(1u << i);
+        }
+    }
+    b = page_slot(cur, cp);
+    if (b != 0) return b;
+    f = utf8_ascii_fallback(cp);   /* the nearest plain character, if any */
+    if (f != 0) return f;
+    (*unmapped)++;
+    return (u8)'?';
+}
+
+static void screen_from_utf8(const u8 *utf8, u32 len, u8 *out, u32 out_cap, u32 *out_len)
+{
+    u32 pos = 0, written = 0, unmapped = 0;
+
+    while (pos < len && written < out_cap) {
+        u32 cp;
+        u32 n = utf8_decode(utf8 + pos, len - pos, &cp);
+
+        if (n == 0) {
+            out[written++] = '?';
+            pos++;
+            continue;
+        }
+        out[written++] = screen_byte(cp, &unmapped);
+        pos += n;
+    }
+    *out_len = written;
+}
+
+/* The adapter's cell height when it takes a loaded font: 16 (VGA) or 14
+   (EGA), else 0. AH=12h BL=10h answers BL unchanged on an adapter older
+   than the EGA; AX=1130h answers the cell height in CX. */
+static u8 font_rows(void)
+{
+    union REGPACK rp;
+
+    if (g_font_rows != 0xFF) return g_font_rows;
+    g_font_rows = 0;
+    memset(&rp, 0, sizeof(rp));
+    rp.h.ah = 0x12;
+    rp.h.bl = 0x10;
+    intr(0x10, &rp);
+    if (rp.h.bl == 0x10) return 0;
+    memset(&rp, 0, sizeof(rp));
+    rp.w.ax = 0x1130;
+    rp.h.bh = 0x00;
+    intr(0x10, &rp);
+    if (rp.w.cx == 16 || rp.w.cx == 14) g_font_rows = (u8)rp.w.cx;
+    return g_font_rows;
+}
+
+/* The ROM's 437 font at this cell height: AX=1130h, BH=06h for 8x16,
+   02h for 8x14, answers it in ES:BP. */
+static const u8 __far *rom_font(u8 rows)
+{
+    union REGPACK rp;
+
+    memset(&rp, 0, sizeof(rp));
+    rp.w.ax = 0x1130;
+    rp.h.bh = (u8)(rows == 16 ? 0x06 : 0x02);
+    intr(0x10, &rp);
+    return (const u8 __far *)MK_FP(rp.w.es, rp.w.bp);
+}
+
+/* A capital a column narrower, moved right two, for its tonos: the
+   column dropped is the one most like the column left of it, the
+   nearer the middle the better -- a stroke's width, never its end. */
+static void narrow_cell(u8 *cell, u8 rows)
+{
+    u8 best_col = 3, best_diff = 0xFF;
+    u8 c, r;
+
+    for (c = 1; c <= 6; c++) {
+        u8 diff = 0;
+        for (r = 0; r < rows; r++) {
+            u8 here = (u8)((cell[r] >> (7 - c)) & 1u);
+            u8 left = (u8)((cell[r] >> (8 - c)) & 1u);
+            if (here != left) diff++;
+        }
+        if (diff < best_diff || (diff == best_diff &&
+                                 (c > 3 ? c - 3 : 3 - c) < (best_col > 3 ? best_col - 3 : 3 - best_col))) {
+            best_diff = diff;
+            best_col = c;
+        }
+    }
+    for (r = 0; r < rows; r++) {
+        u8 keep = (u8)(0xFFu << (8 - best_col));             /* the columns left of it */
+        u8 b = (u8)((cell[r] & keep) | ((u8)(cell[r] << 1) & (u8)~keep));
+        cell[r] = (u8)(b >> 2);
+    }
+}
+
+static void load_page(u8 page)
+{
+    u8 rows = font_rows();
+    const u8 __far *rom = rom_font(rows);
+    union REGPACK rp;
+    u32 i;
+    u8 r;
+
+    for (i = 0; i < 128u * rows; i++) g_font_buf[i] = rom[0x80u * rows + i];
+    if (page != 0) {
+        const dos_codepage *cpg = &dos_codepages[page - 1];
+        const u8 *art = rows == 16 ? &dos_art16[0][0] : &dos_art14[0][0];
+
+        for (i = 0; i < cpg->recipe_count; i++) {
+            const dos_glyph_recipe *rc = &cpg->recipes[i];
+            u8 *cell = &g_font_buf[(u32)(rc->slot - 0x80) * rows];
+
+            for (r = 0; r < rows; r++) {
+                cell[r] = (rc->kind & DOS_GLYPH_ART) ? art[(u32)rc->src * rows + r]
+                                                     : rom[(u32)rc->src * rows + r];
+            }
+            if (rc->kind & DOS_GLYPH_NARROW) narrow_cell(cell, rows);
+            if (rc->over != DOS_GLYPH_NONE) {
+                for (r = 0; r < rows; r++) cell[r] |= art[(u32)rc->over * rows + r];
+            }
+        }
+    }
+    memset(&rp, 0, sizeof(rp));
+    rp.w.ax = 0x1100;            /* load a user font, the mode left as it is */
+    rp.h.bh = rows;
+    rp.h.bl = 0;                 /* font block 0, the one shown */
+    rp.w.cx = 128;
+    rp.w.dx = 0x80;
+    rp.w.es = FP_SEG(g_font_buf);
+    rp.w.bp = FP_OFF(g_font_buf);
+    intr(0x10, &rp);
+    g_screen_page = page;
+}
+
+void dos_codepage_frame_begin(void)
+{
+    g_frame_need = 0;
+}
+
+wp_bool dos_codepage_frame_end(void)
+{
+    u8 want = 0, i;
+
+    for (i = 0; i < DOS_CODEPAGE_COUNT; i++) {
+        if (g_frame_need & (1u << i)) { want = (u8)(i + 1); break; }
+    }
+    if (want == g_screen_page) return WP_FALSE;
+    if (font_rows() == 0) return WP_FALSE;
+    load_page(want);
+    return WP_TRUE;
+}
+
+u16 dos_codepage_shown(void)
+{
+    return g_screen_page == 0 ? 437 : dos_codepages[g_screen_page - 1].number;
+}
+
+void dos_codepage_reset(void)
+{
+    if (g_screen_page != 0) load_page(0);
+}
+
 /* r,g,b -> nearest of the 16 real, standard CGA/EGA/VGA text-mode
    colors (squared RGB distance) -- unlike the monochrome ST/Mac
    backends' own luminance-threshold approximations, DOS text mode
@@ -180,8 +393,7 @@ wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
 {
     dos_font *df = (dos_font *)f;
     u8 native[256];
-    u32 out_len, unmapped;
-    wp_status st;
+    u32 out_len;
     u8 fg;
     u8 attr;
     u32 i;
@@ -189,8 +401,7 @@ wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
     WP_UNUSED(gc);
     if (df == NULL || utf8 == NULL) return WP_ERR;
 
-    st = plat_utf8_to_native(utf8, len, native, (u32)sizeof(native), &out_len, &unmapped);
-    if (st != WP_OK) return st;
+    screen_from_utf8(utf8, len, native, (u32)sizeof(native), &out_len);
 
     fg = rgb_to_dos_color(r, g, b, 16);
     if (df->bold) fg |= 0x08;  /* intensity bit -- the standard DOS-text-mode "bold" convention */

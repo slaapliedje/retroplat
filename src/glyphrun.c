@@ -33,6 +33,7 @@ static void set_geometry(wp_bool big, i32 s, rp_gk_geom *gm)
     gm->px = s;
     gm->bold = 1;
     gm->thin = WP_FALSE;
+    gm->prop = WP_FALSE;
 }
 
 /* A row with each run of exactly two pixels made one, its left: a
@@ -74,8 +75,28 @@ void rp_gk_cap_geometry(i32 cap, rp_gk_geom *gm)
     set_geometry(best_big, best_s, gm);
 }
 
+/* The first and last source columns glyph gi inks, as drawn (thinned
+   or not); 0 and 7 for a glyph with no ink. */
+static void ink_cols(const rp_gk_geom *gm, u8 gi, i32 *first, i32 *last)
+{
+    const u8 *src = gm->big ? rp_gk_rows16[gi] : rp_gk_rows8[gi];
+    u8 all = 0;
+    i32 i;
+
+    for (i = 0; i < gm->rows; i++) all = (u8)(all | (gm->thin ? thin_row(src[i]) : src[i]));
+    if (all == 0) { *first = 0; *last = 7; return; }
+    for (*first = 0; !(all & (0x80u >> (u32)*first)); (*first)++) {}
+    for (*last = 7; !(all & (0x80u >> (u32)*last)); (*last)--) {}
+}
+
 i32 rp_gk_advance_px(const rp_gk_geom *gm, u8 gi)
 {
+    i32 first, last;
+
+    if (gm->prop && rp_gk_advance[gi] != 0) {
+        ink_cols(gm, gi, &first, &last);
+        return ((last - first + 2) * gm->w8 + 4) / 8;
+    }
     return ((i32)rp_gk_advance[gi] * gm->w8 + 4) / 8;
 }
 
@@ -97,6 +118,11 @@ void rp_gk_draw(plat_gc *gc, u8 gi, const rp_gk_geom *gm, wp_bool italic,
     i32 band, oy0, oy, px;
 
     if (wpr > GK_BUF_WORDS) return;
+    if (gm->prop && rp_gk_advance[gi] != 0) {
+        i32 first, last;
+        ink_cols(gm, gi, &first, &last);
+        x -= (first * w + 4) / 8;
+    }
     band = (i32)(GK_BUF_WORDS / wpr);
     for (oy0 = 0; oy0 < gm->dh; oy0 += band) {
         i32 n = gm->dh - oy0 < band ? gm->dh - oy0 : band;
@@ -171,6 +197,7 @@ i32 rp_glyphrun_text(plat_gc *gc, const rp_glyphrun_face *face, i32 x, i32 y,
     else rp_gk_screen_geometry(face->cellh, &gm);
     gy = y + face->glyph_dy;
     gm.thin = face->thin;
+    gm.prop = face->prop;
 
 #define GR_FLUSH() do { \
         if (seg_n > 0) { \

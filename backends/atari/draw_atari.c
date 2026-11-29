@@ -191,6 +191,8 @@ static void gk_geometry(VdiHdl vdi, short cellh, gk_geom *gm)
            drawn a source pixel wide, as on the Mac's and the Amiga's
            disk fonts. */
         gm->thin = WP_TRUE;
+        /* A printer face is proportional (Swiss, Dutch). */
+        gm->prop = WP_TRUE;
         return;
     }
     rp_gk_screen_geometry((i32)cellh, gm);

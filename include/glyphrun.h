@@ -48,11 +48,16 @@ const rp_gk_char *rp_gk_find(u32 cp);
    bold   how far right the second, emboldening, stroke goes;
    thin   strokes a source pixel wide, not two: a run of two pixels in a
           row drawn as one, for a face of hairline strokes (the Mac's,
-          an Amiga disk font) beside which the ST-cut glyphs look bold. */
+          an Amiga disk font) beside which the ST-cut glyphs look bold;
+   prop   spaced by ink, not by cell: a glyph advances its inked columns
+          and one blank one, its blank left columns taken off, for a
+          proportional face, beside which a whole 8-column cell left a
+          gap in a word at every narrow letter (an iota most). */
 typedef struct {
     wp_bool big;
     i32 rows, dh, w8, base, px, bold;
     wp_bool thin;
+    wp_bool prop;
 } rp_gk_geom;
 
 /* On a screen: the 8x16 drawings from a 12-pixel cell up and the 8x8
@@ -67,7 +72,8 @@ void rp_gk_screen_geometry(i32 cellh, rp_gk_geom *gm);
    taller than the Latin beside them. */
 void rp_gk_cap_geometry(i32 cap, rp_gk_geom *gm);
 
-/* A glyph's advance in device pixels; gi is 0-based. */
+/* A glyph's advance in device pixels; gi is 0-based. With prop, its
+   ink and a column (rp_gk_draw takes its blank left columns off). */
 i32 rp_gk_advance_px(const rp_gk_geom *gm, u8 gi);
 
 /* Glyph gi (0-based) at x, its baseline on y, leaning when italic as a
@@ -89,6 +95,7 @@ typedef struct {
     i32 glyph_dy;    /* added to y for a glyph: -1 where the face's ink sits
                         above the pen's row (QuickDraw), 0 where on it */
     wp_bool thin;    /* rp_gk_geom's thin */
+    wp_bool prop;    /* rp_gk_geom's prop: the face is proportional */
     u32 style;       /* PLAT_STYLE_* */
 } rp_glyphrun_face;
 

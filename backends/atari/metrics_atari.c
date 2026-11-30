@@ -517,6 +517,26 @@ short atari_nearest_pen(u8 r, u8 g, u8 b)
         n = (short)(g_num_colors < ATARI_PAL_MAX ? g_num_colors : ATARI_PAL_MAX);
         for (i = 0; i < n; i++) (void)vq_color(g_metrics_vdi, i, 1, g_pal[i]);
         g_pal_count = n;
+        /* Pens 0 and 1 are white and black on every GEM screen; a palette
+           that reads back otherwise is not what is on the screen. The
+           MiSTer TT030 core answers TT Medium's like that (2026-11-29:
+           text asked for in black came out red on its TT Medium, under
+           TOS 5 -- the same TOS under Hatari reads back true). Then the
+           standard sixteen are the better guess, and nothing past them. */
+        if (n >= 2 && !(g_pal[0][0] > 800 && g_pal[0][1] > 800 && g_pal[0][2] > 800 &&
+                        g_pal[1][0] < 200 && g_pal[1][1] < 200 && g_pal[1][2] < 200)) {
+            static const short gem16[16][3] = {
+                {1000, 1000, 1000}, {0, 0, 0}, {1000, 0, 0}, {0, 1000, 0},
+                {0, 0, 1000}, {0, 1000, 1000}, {1000, 1000, 0}, {1000, 0, 1000},
+                {752, 752, 752}, {501, 501, 501}, {501, 0, 0}, {0, 501, 0},
+                {0, 0, 501}, {0, 501, 501}, {501, 501, 0}, {501, 0, 501}
+            };
+            n = (short)(n < 16 ? n : 16);
+            for (i = 0; i < n; i++) {
+                g_pal[i][0] = gem16[i][0]; g_pal[i][1] = gem16[i][1]; g_pal[i][2] = gem16[i][2];
+            }
+            g_pal_count = n;
+        }
     }
     tr = ((i32)r * 1000) / 255;
     tg = ((i32)g * 1000) / 255;

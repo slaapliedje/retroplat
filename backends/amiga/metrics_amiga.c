@@ -97,6 +97,12 @@ i32 amiga_twips_to_px_y(i32 twips)
     return (twips * g_dpi_y) / 1440;
 }
 
+wp_bool amiga_pixels_tall(void)
+{
+    ensure_metrics_queried();
+    return (wp_bool)(g_dpi_x * 2 >= g_dpi_y * 3);
+}
+
 i32 amiga_px_to_twips_x(i32 px)
 {
     ensure_metrics_queried();

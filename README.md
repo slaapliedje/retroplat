@@ -11,11 +11,13 @@ writing the same five backends again.
                          dialogs, a byte transport, native<->UTF-8 conversion
     include/types.h      fixed-width types, status enum
     include/endian.h     explicit big-endian read/write helpers
-    include/utf8.h       encode/decode
+    include/utf8.h       encode/decode, and which characters are two cells wide
     include/glyphrun.h   for a backend: text in a script its fonts lack (Greek)
+    include/wideglyph.h  for a backend: the wide characters (Japanese) from a file
     src/                 the portable half: endian.c, utf8.c, fontpick.c, monobits.c,
                          polyfill.c (polygons by spans, wide lines as polygons),
-                         glyphrun.c and script_glyphs.c (see "Scripts the fonts lack")
+                         glyphrun.c, script_glyphs.c and wideglyph.c (see "Scripts the
+                         fonts lack")
     backends/host/       stub + POSIX, for building and testing off-target
     backends/atari/      GEM / VDI / TOS -- and, through gem4xe, the Atari
                          8-bit: the *_gem4xe.c files (see below)
@@ -163,6 +165,17 @@ second, and each is shown two ways, the machine's own:
   plus `tools/dos_greek_glyphs.txt`'s and `tools/dos_cyrillic_glyphs.txt`'s
   drawings, by recipes `tools/make_dos_codepages.py` writes. CGA, MDA and
   Hercules have the font in ROM and show only what 437 has.
+
+**Japanese** (and any script of thousands of characters) is too big for the
+tables: its drawings are a file, `WPCJK.FNT`, which `tools/make_wide_font.py`
+makes from the public-domain Shinonome 16 in `tools/fonts/` (JIS X 0208,
+16x16; `tools/fonts/SHINONOME.txt` has its licence and source). `wideglyph.h`
+reads a glyph when it is drawn and keeps it in a cache allocated on first
+use; the application says where the file is (`rp_wide_set_file`).
+`utf8_east_asian_wide` (utf8.h) says which characters are two cells wide,
+for an application's layout and the backends alike, so text measures the
+same whether the file is there or not -- without it, an empty box. The
+format is in `make_wide_font.py`'s header.
 
 Another script is another drawing file and map in `make_script_glyphs.py` for
 the bitmap screens, and another entry in `make_dos_codepages.py`'s `PAGES`

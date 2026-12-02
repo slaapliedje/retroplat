@@ -153,3 +153,34 @@ u8 utf8_ascii_fallback(u32 cp)
     default: return 0;
     }
 }
+
+/* Unicode 16's East Asian Width W and F over the CJK blocks, with the
+   unassigned codepoints between them taken in (retroplat's
+   tools/make_wide_font.py puts only these in WPCJK.FNT). */
+static const u32 k_wide[][2] = {
+    { 0x1100, 0x115F },     /* Hangul Jamo, leading consonants */
+    { 0x2E80, 0x303E },     /* CJK radicals ... symbols and punctuation */
+    { 0x3041, 0x3247 },     /* kana, bopomofo, Hangul compatibility, kanbun, enclosed */
+    { 0x3250, 0xA4C6 },     /* enclosed, compatibility, Ext. A, the ideographs, Yi */
+    { 0xA960, 0xA97C },     /* Hangul Jamo Extended-A */
+    { 0xAC00, 0xD7A3 },     /* Hangul syllables */
+    { 0xF900, 0xFAFF },     /* CJK compatibility ideographs */
+    { 0xFE10, 0xFE19 },     /* vertical forms */
+    { 0xFE30, 0xFE6B },     /* CJK compatibility and small forms */
+    { 0xFF01, 0xFF60 },     /* fullwidth ASCII */
+    { 0xFFE0, 0xFFE6 },     /* fullwidth signs */
+    { 0x20000, 0x3FFFD }    /* the ideographs' supplementary planes */
+};
+#define K_WIDE_N ((u32)(sizeof(k_wide) / sizeof(k_wide[0])))
+
+wp_bool utf8_east_asian_wide(u32 cp)
+{
+    u32 i;
+
+    if (cp < 0x1100) return WP_FALSE;
+    for (i = 0; i < K_WIDE_N; i++) {
+        if (cp < k_wide[i][0]) return WP_FALSE;
+        if (cp <= k_wide[i][1]) return WP_TRUE;
+    }
+    return WP_FALSE;
+}

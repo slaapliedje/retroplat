@@ -6,9 +6,10 @@
 #include "platform.h"
 
 /* Text in a script the machine's fonts lack, drawn from retroplat's own
-   glyphs -- Greek and Cyrillic today (tools/greek_glyphs.txt and
+   glyphs -- Greek and Cyrillic (tools/greek_glyphs.txt and
    tools/cyrillic_glyphs.txt, drawn in the style of the ST's 8x16 and
-   8x8 system fonts). For a backend, not the
+   8x8 system fonts), and the wide characters, Japanese, from a file
+   (wideglyph.h). For a backend, not the
    application: plat_draw_text and plat_measure_text hand their text to
    rp_glyphrun_text when rp_glyphrun_needed says it has such characters.
 
@@ -85,6 +86,23 @@ i32 rp_gk_advance_px(const rp_gk_geom *gm, u8 gi);
 void rp_gk_draw(plat_gc *gc, u8 gi, const rp_gk_geom *gm, wp_bool italic,
                 i32 x, i32 y, u8 r, u8 g, u8 b);
 
+/* A wide character (wideglyph.h): its advance, two of gm's cells, the
+   same bold or not; and the character drawn at x, its baseline on y,
+   from WPCJK.FNT, or an empty box when the file does not have it. At an
+   8x8 geometry its rows are taken in pairs, 16 columns by 8 rows: the
+   8-row cells are the machines' whose pixels are twice as tall as wide
+   (the ST's medium resolution, the Amiga's hires without interlace),
+   where that is its own shape. */
+i32 rp_wide_advance_px(const rp_gk_geom *gm);
+void rp_wide_draw(plat_gc *gc, u32 cp, const rp_gk_geom *gm, wp_bool italic,
+                  i32 x, i32 y, u8 r, u8 g, u8 b);
+
+/* n wide characters side by side from x: on a screen's 16-row cell,
+   unscaled and upright, as one bitmap and one plat_draw_mono; otherwise
+   one by one. */
+void rp_wide_draw_run(plat_gc *gc, const u32 *cps, u32 n, const rp_gk_geom *gm, wp_bool italic,
+                      i32 x, i32 y, u8 r, u8 g, u8 b);
+
 /* The backend's face, for rp_glyphrun_text. `text` is n characters of
    the face's own encoding; with draw it draws them at x, baseline y;
    either way it answers their width in pixels. `native` answers the
@@ -99,6 +117,9 @@ typedef struct {
                         above the pen's row (QuickDraw), 0 where on it */
     wp_bool thin;    /* rp_gk_geom's thin */
     wp_bool prop;    /* rp_gk_geom's prop: the face is proportional */
+    wp_bool tall_px; /* the screen's pixels are about twice as tall as wide
+                        (an Amiga's 640x256): a wide character is then its
+                        rows in pairs, 16 columns by 8, to look square */
     u32 style;       /* PLAT_STYLE_* */
 } rp_glyphrun_face;
 

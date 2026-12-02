@@ -5,6 +5,7 @@
 #include "utf8.h"
 #include "metrics_atari_internal.h"
 #include "glyphrun.h"
+#include "wideglyph.h"
 
 /* The Atari ST character set's upper half, as Unicode: 0x80 + i shows
    g_atari_hi[i]; 0 for a code not mapped here (the Hebrew block 0xC2-0xDC
@@ -221,11 +222,14 @@ static i32 extent_px(VdiHdl vdi, const atari_font *af, const char *text)
     return (i32)(max_x - min_x);
 }
 
+#define GK_WIDE_MAX 40      /* wide characters drawn in one go: a line's worth */
+
 i32 atari_text_run(VdiHdl vdi, plat_gc *gc, const atari_font *af, short cellh,
                    i32 x, i32 y, const u8 *utf8, u32 len, u8 r, u8 g, u8 b)
 {
     char seg[128];
     u32 seg_n = 0, pos = 0;
+    u32 wide[GK_WIDE_MAX], wide_n = 0;
     i32 x0 = x;
     gk_geom gm;
     wp_bool bold = (wp_bool)((af->style_flags & PLAT_STYLE_BOLD) != 0);
@@ -242,6 +246,18 @@ i32 atari_text_run(VdiHdl vdi, plat_gc *gc, const atari_font *af, short cellh,
             seg_n = 0; \
         } \
     } while (0)
+#define GK_WIDE_FLUSH() do { \
+        if (wide_n > 0) { \
+            i32 ww = rp_wide_advance_px(&gm) * (i32)wide_n; \
+            if (gc != NULL) { \
+                rp_wide_draw_run(gc, wide, wide_n, &gm, italic, x, y, r, g, b); \
+                if (bold) rp_wide_draw_run(gc, wide, wide_n, &gm, italic, x + gm.bold, y, r, g, b); \
+                if (under) (void)plat_fill_rect(gc, x, y + gm.px, ww, gm.px, r, g, b); \
+            } \
+            x += ww; \
+            wide_n = 0; \
+        } \
+    } while (0)
 
     while (pos < len) {
         u32 cp;
@@ -249,6 +265,16 @@ i32 atari_text_run(VdiHdl vdi, plat_gc *gc, const atari_font *af, short cellh,
         const gk_char *e;
 
         if (n == 0) { cp = '?'; n = 1; }
+        if (rp_wide_is(cp)) {
+            /* Japanese: two cells, from WPCJK.FNT (wideglyph.h), a run
+               of them drawn together (rp_wide_draw_run). */
+            GK_FLUSH();
+            if (wide_n == GK_WIDE_MAX) GK_WIDE_FLUSH();
+            wide[wide_n++] = cp;
+            pos += n;
+            continue;
+        }
+        GK_WIDE_FLUSH();
         e = gk_find(cp);
         if (e == NULL || (e->glyph == 0 && e->over == 0 && e->pre == 0)) {
             u8 one = 0;
@@ -291,8 +317,10 @@ i32 atari_text_run(VdiHdl vdi, plat_gc *gc, const atari_font *af, short cellh,
         }
         pos += n;
     }
+    GK_WIDE_FLUSH();
     GK_FLUSH();
 #undef GK_FLUSH
+#undef GK_WIDE_FLUSH
     return x - x0;
 }
 

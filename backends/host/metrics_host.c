@@ -98,6 +98,16 @@ wp_status plat_measure_text(plat_font *f, const u8 *utf8, u32 len,
 
     cell_width = hf->size_twips / 2;
     cp_count = utf8_cp_count(utf8, len);
+    {
+        /* A wide character (kana, Kanji) is two cells, as on a machine. */
+        u32 pos = 0;
+        while (pos < len) {
+            u32 cp, n = utf8_decode(utf8 + pos, len - pos, &cp);
+            if (n == 0) { pos++; continue; }
+            if (utf8_east_asian_wide(cp)) cp_count++;
+            pos += n;
+        }
+    }
     *width_twips_out = cell_width * (i32)cp_count;
     return WP_OK;
 }

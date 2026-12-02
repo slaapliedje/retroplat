@@ -159,6 +159,7 @@ i32 mac_glyphrun(plat_gc *gc, const mac_font *mf, i32 x, i32 y,
     face.glyph_dy = -1;      /* QuickDraw's letters stand on the row above the pen's */
     face.thin = WP_TRUE;     /* Geneva's, Times', Chicago's strokes are hairlines */
     face.prop = (wp_bool)(CharWidth('i') != CharWidth('m'));   /* Geneva, Times; not Monaco */
+    face.tall_px = WP_FALSE;   /* square pixels */
     face.style = 0;
     if (mf->style & bold) face.style |= PLAT_STYLE_BOLD;
     if (mf->style & italic) face.style |= PLAT_STYLE_ITALIC;

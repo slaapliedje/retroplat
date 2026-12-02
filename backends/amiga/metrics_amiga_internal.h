@@ -38,6 +38,9 @@
 
 i32 amiga_twips_to_px_x(i32 twips);
 i32 amiga_twips_to_px_y(i32 twips);
+/* Whether the screen's pixels are about twice as tall as wide (640x256,
+   640x200: a hires screen without interlace), by its resolution. */
+wp_bool amiga_pixels_tall(void);
 i32 amiga_px_to_twips_x(i32 px);
 i32 amiga_px_to_twips_y(i32 px);
 

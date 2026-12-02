@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include "papermetrics.h"
 #include "utf8.h"
+#include "wideglyph.h"
 
 static wp_bool g_paper = WP_FALSE;
 
@@ -52,6 +53,7 @@ void plat_paper_face_init(plat_paper_face *pf, const u8 *name, u32 name_len,
 static u32 width_of(const u16 *w, u32 cp)
 {
     u32 slot = 0, k;
+    if (rp_wide_is(cp)) return 1000;   /* kana, Kanji, fullwidth: an em, as a CJK face's */
     if (cp >= 0x20 && cp < 0x7F) slot = cp - 0x20;
     else if (cp >= 0xA0 && cp <= 0xFF) slot = cp - 0x20;
     else {

@@ -54,4 +54,13 @@ u32 utf8_cp_count(const u8 *s, u32 len);
    sequence. */
 wp_status utf8_validate(const u8 *s, u32 len, u32 *bad_offset);
 
+/* Whether cp is two cells wide: Unicode's East Asian Width Wide or
+   Fullwidth over the CJK blocks -- Hangul Jamo, the CJK symbols and
+   punctuation, kana, the ideographs (and their extensions past U+FFFF),
+   Yi, Hangul syllables, the compatibility ideographs, the vertical, small
+   and fullwidth forms. Not the emoji Unicode also calls Wide, nor
+   anything it calls Ambiguous (Greek, Cyrillic, ※). Text lays out by it
+   and the backends draw by it (wideglyph.h), so the two always agree. */
+wp_bool utf8_east_asian_wide(u32 cp);
+
 #endif /* WP_UTF8_H */

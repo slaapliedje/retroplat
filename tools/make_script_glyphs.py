@@ -205,6 +205,7 @@ CYRILLIC = {
     0x045F: (G, 'dzhe', None, None),
     0x0490: (G, 'Gheup', None, None),
     0x0491: (G, 'gheup', None, None),
+    0x2116: (G, 'numero', None, None),     # №
 }
 
 # Each script: its drawings and its map. Glyph names are one namespace.

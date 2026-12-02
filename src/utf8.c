@@ -144,6 +144,12 @@ u8 utf8_ascii_fallback(u32 cp)
     case 0x2002: case 0x2003: case 0x2009: case 0x200A: case 0x202F: return (u8)' ';
     case 0x20AC: return (u8)'E';
     case 0x2122: return (u8)'T';
+    case 0x0405: return (u8)'S';      /* Cyrillic letters a Latin one's shape */
+    case 0x0406: return (u8)'I';
+    case 0x0408: return (u8)'J';
+    case 0x0455: return (u8)'s';
+    case 0x0456: return (u8)'i';
+    case 0x0458: return (u8)'j';
     default: return 0;
     }
 }

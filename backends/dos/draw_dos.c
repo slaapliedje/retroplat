@@ -103,31 +103,34 @@ wp_status plat_native_to_utf8(const u8 *native, u32 len,
 /* The screen's code page                                               */
 /* ------------------------------------------------------------------ */
 
-/* A script code page 437 has no room for -- Greek -- is shown the way a
-   DOS machine sold for it showed it: by its own code page (737) loaded
-   into the adapter's font, the same as KEYB/DISPLAY.SYS did. 737 keeps
+/* A script code page 437 has no room for -- Greek, Cyrillic -- is shown
+   the way a DOS machine sold for it showed it: by its own code page (737,
+   866) loaded
+   into the adapter's font, the same as KEYB/DISPLAY.SYS did. Both keep
    437's box drawing and symbols where they were, so the screen's frame
-   is untouched; what it gives up is 437's accented Latin letters, which
-   draw as their plain letters while it is loaded.
+   is untouched; what they give up is 437's accented Latin letters, which
+   draw as their plain letters while one is loaded.
 
    Which page is loaded follows what is on the screen. Every full
    repaint (the shell's redraw_screen) is a frame: dos_codepage_frame_
    begin, then the drawing, which notes each character 437 lacks and a
    page has, then dos_codepage_frame_end, which loads the page the frame
-   needed -- or 437 again, when it needed none -- and answers whether it
-   did, so the shell paints once more with it. Characters drawn between
+   needed most -- or 437 again, when it needed none -- and answers whether
+   it did, so the shell paints once more with it. One page is loaded at a
+   time, so Greek and Cyrillic on one screen show the one there is more
+   of; the other draws as its nearest plain letters, or '?'. Characters drawn between
    frames show what the loaded page has, and the next frame settles it.
 
    The font is built, not shipped: the ROM's own 437 font (INT 10h
    AX=1130h), with the bytes where the page differs drawn from it by
    dos_codepages.h's recipes -- a ROM character the same shape, or one
-   of tools/dos_greek_glyphs.txt's drawings, with its accent -- and
+   of tools/dos_*_glyphs.txt's drawings, with its accent -- and
    loaded with AX=1100h, which leaves the mode and the screen alone.
    VGA (8x16 cells) and EGA (8x14) can; CGA, MDA and Hercules have the
    font in ROM, and keep the plain-letter fallback. */
 
 static u8 g_screen_page;       /* 0: 437; n: dos_codepages[n - 1] */
-static u8 g_frame_need;        /* bit n-1: the frame drew a character only page n has */
+static u16 g_frame_need[DOS_CODEPAGE_COUNT];   /* characters the frame drew that only page n+1 has */
 static u8 g_font_rows = 0xFF;  /* the adapter's cell height, 0 when its font is ROM, 0xFF not asked */
 static u8 g_font_buf[128 * 16];
 
@@ -141,6 +144,15 @@ static u8 page_slot(const u16 *hi, u32 cp)
     return 0;
 }
 
+/* A letter no page has, as the nearest one a page does: Ukrainian
+   ghe with upturn as plain ghe, which is how 866 wrote it. */
+static u32 near_letter(u32 cp)
+{
+    if (cp == 0x0490) return 0x0413;
+    if (cp == 0x0491) return 0x0433;
+    return cp;
+}
+
 /* One character for the screen, in the loaded page; notes the pages
    that have it when 437 does not. */
 static u8 screen_byte(u32 cp, u32 *unmapped)
@@ -150,10 +162,11 @@ static u8 screen_byte(u32 cp, u32 *unmapped)
     u8 f;
 
     if (cp <= 0x7F) return (u8)cp;
+    cp = near_letter(cp);
     if (page_slot(g_cp437_hi, cp) == 0) {
         u8 i;
         for (i = 0; i < DOS_CODEPAGE_COUNT; i++) {
-            if (page_slot(dos_codepages[i].hi, cp) != 0) g_frame_need |= (u8)(1u << i);
+            if (page_slot(dos_codepages[i].hi, cp) != 0 && g_frame_need[i] != 0xFFFFu) g_frame_need[i]++;
         }
     }
     b = page_slot(cur, cp);
@@ -287,15 +300,23 @@ static void load_page(u8 page)
 
 void dos_codepage_frame_begin(void)
 {
-    g_frame_need = 0;
+    u8 i;
+
+    for (i = 0; i < DOS_CODEPAGE_COUNT; i++) g_frame_need[i] = 0;
 }
 
 wp_bool dos_codepage_frame_end(void)
 {
     u8 want = 0, i;
+    u16 most = 0;
 
+    /* the page with the most; on a tie, the one loaded stays */
     for (i = 0; i < DOS_CODEPAGE_COUNT; i++) {
-        if (g_frame_need & (1u << i)) { want = (u8)(i + 1); break; }
+        if (g_frame_need[i] > most ||
+            (g_frame_need[i] == most && most != 0 && g_screen_page == i + 1)) {
+            most = g_frame_need[i];
+            want = (u8)(i + 1);
+        }
     }
     if (want == g_screen_page) return WP_FALSE;
     if (font_rows() == 0) return WP_FALSE;

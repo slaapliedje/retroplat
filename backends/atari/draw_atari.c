@@ -32,8 +32,8 @@ static const u16 g_atari_hi[128] = {
     0x00B0, 0x2022, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x00B3, 0x00AF
 };
 
-/* The Greek block (glyphrun.h, from tools/greek_glyphs.txt): what
-   draws cp, or NULL when it is not Greek. */
+/* The scripts' tables (glyphrun.h, from tools/make_script_glyphs.py): what
+   draws cp, or NULL when retroplat has nothing for it. */
 typedef rp_gk_char gk_char;
 #define gk_find rp_gk_find
 

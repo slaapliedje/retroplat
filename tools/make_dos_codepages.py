@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""tools/dos_greek_glyphs.txt -> backends/dos/dos_codepages.h.
+"""tools/dos_*_glyphs.txt -> backends/dos/dos_codepages.h.
 
 Run from retroplat's root:  python3 tools/make_dos_codepages.py
 
 The DOS backend shows a script the PC's code page 437 has no room for by
 loading the DOS code page made for it into the VGA or EGA font: 737 for
-Greek. The header holds, for each such page, its upper half as Unicode
+Greek, 866 for Cyrillic. The header holds, for each such page, its upper half as Unicode
 and, for each byte whose character differs from 437's, how to draw it
 from what the machine already has: a character of the ROM's own 437
-font (a Latin capital the same shape as the Greek one, or one of the
-Greek letters 437 already carries), or a glyph drawn here, with an accent
-over it or a capital squeezed a column narrower beside its tonos.
+font (a Latin letter the same shape, or one of the Greek letters 437
+already carries), or a glyph drawn here, with an accent over it or a
+capital squeezed a column narrower beside its tonos.
 
 Only the drawings are this project's; every Latin shape is the machine's
-own ROM, read at run time. Another script (866 for Cyrillic, 862 for
-Hebrew) is another entry in PAGES and its glyphs in another .txt.
+own ROM, read at run time. Another script (862 for Hebrew) is another
+entry in PAGES and its glyphs in another .txt. The glyph names are one
+namespace across the files, so a page may use another file's drawing
+(866 takes 737's Pi, kappa and dialytika).
 """
 
 import os
@@ -25,9 +27,10 @@ import unicodedata
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'backends', 'dos', 'dos_codepages.h')
 
-# (code page, glyph source, bit in dos_codepages_need); 437 is the ROM's.
+# (code page, glyph source); 437 is the ROM's.
 PAGES = [
     (737, 'dos_greek_glyphs.txt'),
+    (866, 'dos_cyrillic_glyphs.txt'),
 ]
 
 # Greek capitals that are a Latin capital's shape; 'o' likewise.
@@ -36,6 +39,37 @@ LATIN = {
     'IOTA': 'I', 'KAPPA': 'K', 'MU': 'M', 'NU': 'N', 'OMICRON': 'O',
     'RHO': 'P', 'TAU': 'T', 'UPSILON': 'Y', 'CHI': 'X',
 }
+
+# Cyrillic letters that are a Latin letter's shape, capital and small.
+CYR_LATIN = {
+    0x0410: 'A', 0x0412: 'B', 0x0415: 'E', 0x041A: 'K', 0x041C: 'M',
+    0x041D: 'H', 0x041E: 'O', 0x0420: 'P', 0x0421: 'C', 0x0422: 'T',
+    0x0425: 'X', 0x0406: 'I',     # І: in no page, but Ї's base
+    0x0430: 'a', 0x0435: 'e', 0x043E: 'o', 0x0440: 'p', 0x0441: 'c',
+    0x0443: 'y', 0x0445: 'x',
+}
+
+# Cyrillic letters 437 has as an accented Latin one: ё ë, ї ï.
+CYR_ROM = {0x0451: 0x00EB, 0x0457: 0x00EF}
+
+# Cyrillic letters that are a Greek one's shape: Г Gamma (the ROM's), П Pi
+# and к kappa (dos_greek_glyphs.txt's). Not Ф: the ROM's Phi is the
+# mathematician's, lowercase high.
+CYR_GREEK = {0x0413: 0x0393, 0x041F: 0x03A0, 0x043A: 0x03BA}
+
+# Unicode's names for the Cyrillic letters drawn, to the glyphs' names
+# (the small letter's; the capital's is it capitalised).
+CYR_NAMES = {
+    'BE': 'be', 'VE': 've', 'GHE': 'ghe', 'DE': 'de', 'ZHE': 'zhe',
+    'ZE': 'ze', 'I': 'ii', 'EL': 'el', 'EM': 'em', 'EN': 'en', 'PE': 'pe',
+    'TE': 'te', 'U': 'ucyr', 'EF': 'ef', 'TSE': 'tse', 'CHE': 'che',
+    'SHA': 'sha', 'SHCHA': 'shcha', 'HARD SIGN': 'hard', 'YERU': 'yeru',
+    'SOFT SIGN': 'soft', 'E': 'eh', 'YU': 'yu', 'YA': 'ya',
+    'UKRAINIAN IE': 'ye',
+}
+
+# Symbols 437 lacks, drawn.
+SYMBOLS = {0x2116: 'numerosign', 0x00A4: 'currency'}
 
 ART = 1      # src is a glyph drawn here, not a ROM character
 NARROW = 2   # squeezed a column narrower, its tonos beside it
@@ -73,13 +107,17 @@ def rows16(lines):
 
 
 def drop_one(rows):
-    """The zone less one row: the one most like the row above it, the
-    nearer the middle the better (a stroke's straight run, never its end)."""
+    """The zone less one row: one whose pixels the rows either side of it
+    still have (never a crossbar), then the one most like the row above
+    it, the nearer the middle the better (a stroke's straight run, never
+    its end)."""
     best = None
     mid = (len(rows) - 1) / 2.0
     for i in range(1, len(rows)):
+        below = rows[i + 1] if i + 1 < len(rows) else 0
+        lost = bin(rows[i] & ~(rows[i - 1] | below) & 0xFF).count('1')
         diff = bin(rows[i] ^ rows[i - 1]).count('1')
-        key = (diff, abs(i - mid))
+        key = (lost, diff, abs(i - mid))
         if best is None or key < best[0]:
             best = (key, i)
     return rows[:best[1]] + rows[best[1] + 1:]
@@ -98,7 +136,16 @@ def rows14(r):
 
 
 def art_name(u):
+    if u in SYMBOLS:
+        return SYMBOLS[u]
     name = unicodedata.name(chr(u))
+    if name.startswith('CYRILLIC '):
+        for kind in ('CAPITAL', 'SMALL'):
+            pre = 'CYRILLIC %s LETTER ' % kind
+            if name.startswith(pre) and name[len(pre):] in CYR_NAMES:
+                n = CYR_NAMES[name[len(pre):]]
+                return n.capitalize() if kind == 'CAPITAL' else n
+        return None
     if not name.startswith('GREEK '):
         return None
     word = name.split()[-1].lower().replace('lamda', 'lambda')   # Unicode's spelling
@@ -111,21 +158,29 @@ def recipe(u, rom437, glyphs, index):
     """How to draw Unicode u: (kind, src, over)."""
     if u in rom437:
         return (0, rom437[u], NONE)
+    if u in CYR_ROM:
+        return (0, rom437[CYR_ROM[u]], NONE)
     dec = unicodedata.decomposition(chr(u)).split()
     if dec and not dec[0].startswith('<'):
         base, marks = int(dec[0], 16), [int(m, 16) for m in dec[1:]]
         bdec = unicodedata.decomposition(chr(base)).split()
         if bdec and not bdec[0].startswith('<'):          # e.g. dialytika+tonos
             base, marks = int(bdec[0], 16), [int(m, 16) for m in bdec[1:]] + marks
-        kind, src, _ = recipe(base, rom437, glyphs, index)
         capital = 'CAPITAL' in unicodedata.name(chr(base))
+        kind, src, _ = recipe(base, rom437, glyphs, index)
         if marks == [0x0301]:
             if capital:
                 return (kind | NARROW, src, index['prefix_tonos'])
             return (kind, src, index['over_tonos'])
         if marks == [0x0308]:
             return (kind, src, index['over_dialytikacap' if capital else 'over_dialytika'])
+        if marks == [0x0306]:
+            return (kind, src, index['over_brevecap' if capital else 'over_breve'])
         sys.exit('U+%04X: no way to draw %r' % (u, marks))
+    if u in CYR_LATIN:
+        return (0, ord(CYR_LATIN[u]), NONE)
+    if u in CYR_GREEK:
+        return recipe(CYR_GREEK[u], rom437, glyphs, index)
     name = unicodedata.name(chr(u))
     word = name.split()[-1]
     if name.startswith('GREEK ') and word in LATIN:
@@ -163,15 +218,20 @@ def main():
              '    u8 over;   /* a glyph ORed over it, or DOS_GLYPH_NONE */',
              '} dos_glyph_recipe;', '']
 
-    all_art, all_names = [], []
+    all_art, all_names, index, glyphs = [], [], {}, {}
+    for number, src in PAGES:
+        g, order = parse(os.path.join(HERE, src))
+        for name in order:
+            if name in index:
+                sys.exit('%s: %s is already %s\'s' % (src, name, all_names[index[name]]))
+            index[name] = len(all_art)
+            all_art.append(rows16(g[name]))
+            all_names.append(name)
+        glyphs.update(g)
+    if len(all_art) > 0xFF:
+        sys.exit('%d glyphs: a byte numbers 255 of them' % len(all_art))
     pages_out = []
     for number, src in PAGES:
-        glyphs, order = parse(os.path.join(HERE, src))
-        index = {}
-        for name in order:
-            index[name] = len(all_art)
-            all_art.append(rows16(glyphs[name]))
-            all_names.append(name)
         hi = bytes(range(0x80, 0x100)).decode('cp%d' % number)
         recipes = []
         for i, c in enumerate(hi):

@@ -15,7 +15,8 @@
 # overlay (a name starting "over_") draws over the character before it
 # and has no advance of its own.
 #
-# tools/make_greek_glyphs.py turns this into backends/atari/greek_glyphs.h.
+# tools/make_script_glyphs.py turns this, with cyrillic_glyphs.txt, into
+# src/script_glyphs.c.
 
 == Gamma
 16:

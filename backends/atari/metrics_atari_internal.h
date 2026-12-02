@@ -95,7 +95,7 @@ void atari_set_effects(VdiHdl vdi, const atari_font *f, wp_bool upright);
 /* Draws utf8 at x with its baseline on y through gc on vdi -- or, with gc
    NULL, only measures it -- in f, which atari_select_font has selected on
    vdi with cell height cellh, and answers its width in pixels. The Greek
-   the font lacks is drawn from greek_glyphs.h (draw_atari.c). */
+   the font lacks is drawn from glyphrun.h's tables (draw_atari.c). */
 i32 atari_text_run(VdiHdl vdi, plat_gc *gc, const atari_font *f, short cellh,
                    i32 x, i32 y, const u8 *utf8, u32 len, u8 r, u8 g, u8 b);
 

@@ -6,13 +6,15 @@
 #include "platform.h"
 
 /* Text in a script the machine's fonts lack, drawn from retroplat's own
-   glyphs -- Greek today (tools/greek_glyphs.txt, drawn in the style of
-   the ST's 8x16 and 8x8 system fonts). For a backend, not the
+   glyphs -- Greek and Cyrillic today (tools/greek_glyphs.txt and
+   tools/cyrillic_glyphs.txt, drawn in the style of the ST's 8x16 and
+   8x8 system fonts). For a backend, not the
    application: plat_draw_text and plat_measure_text hand their text to
    rp_glyphrun_text when rp_glyphrun_needed says it has such characters.
 
    A character the script shares with Latin by shape (a Greek capital
-   A, B, E ... and omicron) is the Latin letter in the face in use; the
+   A, B, E ... and omicron, the Cyrillic A, B, E ... a, e, o) is the
+   Latin letter in the face in use; the
    rest is a glyph of ours, scaled by whole pixels to the face's cell,
    with its accent drawn over it or, for a capital, its tonos before it.
    What the face draws itself goes through the backend's callback in
@@ -21,8 +23,9 @@
 
    The ST predates this and keeps its own run walker (its printers size
    glyphs to the face's capitals, which needs the VDI), but draws with
-   rp_gk_draw and the tables here. A second script is a second table in
-   the same shape (tools/make_greek_glyphs.py). */
+   rp_gk_draw and the tables here. A script is a drawing file and a map
+   in tools/make_script_glyphs.py, which puts every script into the one
+   set of tables below. */
 
 /* What draws one character: base, a character of the face (Unicode),
    when glyph is 0; glyph, over and pre, a glyph number plus one, or 0:

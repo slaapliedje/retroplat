@@ -60,16 +60,22 @@ never compiled anything prints. Stages headers and sources flat and
 compiles from inside the stage (see the README for why). Run so far only
 with Golden Gate's Windows build under Wine.
 
-## make_greek_glyphs.py — Atari Greek
+## make_script_glyphs.py — the scripts the fonts lack
 
-`greek_glyphs.txt` is the Greek the Atari backend draws where the ST's
-system font has none (or has it two rows off the baseline, as its 8x16
-Greek block is): 34 letters and the tonos and dialytika, drawn for
-retroplat in the system font's style at 8x16 and 8x8 -- original
-drawings, not taken from any font. The text file is the source, with the
-rows as `#` and `.`; the script checks every glyph's rows and width and
-that each one is used, and writes `backends/atari/greek_glyphs.h` with
-the table from Unicode to what draws each character.
+`greek_glyphs.txt` and `cyrillic_glyphs.txt` are the Greek and Cyrillic
+the ST, the Amiga and the Mac draw where their fonts have none (or, on the
+ST, have it two rows off the baseline, as its 8x16 Greek block is): Greek's
+34 letters and the tonos and dialytika, Cyrillic's 55 letters and 5
+accents, drawn for retroplat in the ST system font's style at 8x16 and
+8x8 -- original drawings, not taken from any font. A letter the shape of
+a Latin one has no drawing; it is the face's own. The text files are the
+source, with the rows as `#` and `.`; the script holds each script's map
+from Unicode to what draws it (a Latin lookalike, a glyph, an accent over
+it, one before it -- a map may use another script's glyph, as Cyrillic's
+Г uses Greek's Gamma), checks every glyph's rows and width and that each
+one is used, and writes all of them into one set of tables,
+`src/script_glyphs.c` (glyphrun.h). Another script is another drawing
+file and map here.
 
-    python3 tools/make_greek_glyphs.py
+    python3 tools/make_script_glyphs.py
 

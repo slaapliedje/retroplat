@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""tools/greek_glyphs.txt -> src/greek_glyphs.c.
+"""tools/greek_glyphs.txt + tools/cyrillic_glyphs.txt -> src/script_glyphs.c.
 
-Run from retroplat's root:  python3 tools/make_greek_glyphs.py
+Run from retroplat's root:  python3 tools/make_script_glyphs.py
 
-The tables are glyphrun.h's: the ST, the Amiga and the Mac draw Greek
-from them (src/glyphrun.c). They hold, for each glyph,
+The tables are glyphrun.h's: the ST, the Amiga and the Mac draw the
+scripts their fonts lack from them (src/glyphrun.c). Every script's
+drawings go into one glyph table (a glyph number is a byte: 255 at most,
+all scripts together) and every script's characters into one table by
+Unicode, so a script added is a drawing file and a map below, and no
+code. A map may use another script's glyphs (Cyrillic's Г is Greek's
+Gamma). They hold, for each glyph,
 its advance in source pixels and its rows at 8x16 (16 rows, row 0 the
 cell's top) and 8x8 (9 rows, from the row above the cell), each row a
-byte with bit 7 the leftmost pixel; and the Greek block as a table from
-Unicode to what draws it: a character of the ST's own set (a Latin
-capital the same shape as the Greek one, as Unicode), one of these glyphs, an
+byte with bit 7 the leftmost pixel; and each script's characters as a
+table from Unicode to what draws it: a character of the face in use (a
+Latin letter the same shape, as Unicode), one of these glyphs, an
 overlay drawn over it, a glyph drawn before it.
 """
 
@@ -18,14 +23,13 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, 'greek_glyphs.txt')
-OUT = os.path.join(HERE, '..', 'src', 'greek_glyphs.c')
+OUT = os.path.join(HERE, '..', 'src', 'script_glyphs.c')
 
 # Unicode -> (base, overlay, prefix). base is a one-character string (a
 # character of the face in use, as Unicode) or a glyph's name; overlay and
 # prefix are glyph names or None.
 L, G = 'latin', 'glyph'
-MAP = {
+GREEK = {
     0x0384: (G, 'tonos', None, None),
     0x0385: (G, 'dialytikatonos', None, None),
     0x0386: (L, 'A', None, 'tonos'),
@@ -102,6 +106,110 @@ MAP = {
     0x2126: (G, 'Omega', None, None),           # the ohm sign is Omega
 }
 
+CYRILLIC = {
+    0x0400: (L, 'E', 'over_gravecap', None),
+    0x0401: (L, 'E', 'over_dialytikacap', None),
+    0x0402: (G, 'Dje', None, None),
+    0x0403: (G, 'Gamma', 'over_acutecap', None),
+    0x0404: (G, 'Ye', None, None),
+    0x0405: (L, 'S', None, None),
+    0x0406: (L, 'I', None, None),
+    0x0407: (L, 'I', 'over_dialytikacap', None),
+    0x0408: (L, 'J', None, None),
+    0x0409: (G, 'Lje', None, None),
+    0x040A: (G, 'Nje', None, None),
+    0x040B: (G, 'Tshe', None, None),
+    0x040C: (L, 'K', 'over_acutecap', None),
+    0x040D: (G, 'Ii', 'over_gravecap', None),
+    0x040E: (G, 'Ucyr', 'over_brevecap', None),
+    0x040F: (G, 'Dzhe', None, None),
+    0x0410: (L, 'A', None, None),
+    0x0411: (G, 'Be', None, None),
+    0x0412: (L, 'B', None, None),
+    0x0413: (G, 'Gamma', None, None),
+    0x0414: (G, 'De', None, None),
+    0x0415: (L, 'E', None, None),
+    0x0416: (G, 'Zhe', None, None),
+    0x0417: (G, 'Ze', None, None),
+    0x0418: (G, 'Ii', None, None),
+    0x0419: (G, 'Ii', 'over_brevecap', None),
+    0x041A: (L, 'K', None, None),
+    0x041B: (G, 'El', None, None),
+    0x041C: (L, 'M', None, None),
+    0x041D: (L, 'H', None, None),
+    0x041E: (L, 'O', None, None),
+    0x041F: (G, 'Pi', None, None),
+    0x0420: (L, 'P', None, None),
+    0x0421: (L, 'C', None, None),
+    0x0422: (L, 'T', None, None),
+    0x0423: (G, 'Ucyr', None, None),
+    0x0424: (G, 'Phi', None, None),
+    0x0425: (L, 'X', None, None),
+    0x0426: (G, 'Tse', None, None),
+    0x0427: (G, 'Che', None, None),
+    0x0428: (G, 'Sha', None, None),
+    0x0429: (G, 'Shcha', None, None),
+    0x042A: (G, 'Hard', None, None),
+    0x042B: (G, 'Yeru', None, None),
+    0x042C: (G, 'Soft', None, None),
+    0x042D: (G, 'Eh', None, None),
+    0x042E: (G, 'Yu', None, None),
+    0x042F: (G, 'Ya', None, None),
+    0x0430: (L, 'a', None, None),
+    0x0431: (G, 'be', None, None),
+    0x0432: (G, 've', None, None),
+    0x0433: (G, 'ghe', None, None),
+    0x0434: (G, 'de', None, None),
+    0x0435: (L, 'e', None, None),
+    0x0436: (G, 'zhe', None, None),
+    0x0437: (G, 'ze', None, None),
+    0x0438: (G, 'ii', None, None),
+    0x0439: (G, 'ii', 'over_breve', None),
+    0x043A: (G, 'kappa', None, None),
+    0x043B: (G, 'el', None, None),
+    0x043C: (G, 'em', None, None),
+    0x043D: (G, 'en', None, None),
+    0x043E: (L, 'o', None, None),
+    0x043F: (G, 'pe', None, None),
+    0x0440: (L, 'p', None, None),
+    0x0441: (L, 'c', None, None),
+    0x0442: (G, 'te', None, None),
+    0x0443: (L, 'y', None, None),
+    0x0444: (G, 'ef', None, None),
+    0x0445: (L, 'x', None, None),
+    0x0446: (G, 'tse', None, None),
+    0x0447: (G, 'che', None, None),
+    0x0448: (G, 'sha', None, None),
+    0x0449: (G, 'shcha', None, None),
+    0x044A: (G, 'hard', None, None),
+    0x044B: (G, 'yeru', None, None),
+    0x044C: (G, 'soft', None, None),
+    0x044D: (G, 'eh', None, None),
+    0x044E: (G, 'yu', None, None),
+    0x044F: (G, 'ya', None, None),
+    0x0450: (L, 'e', 'over_grave', None),
+    0x0451: (L, 'e', 'over_dialytika', None),
+    0x0452: (G, 'dje', None, None),
+    0x0453: (G, 'ghe', 'over_tonos', None),
+    0x0454: (G, 'ye', None, None),
+    0x0455: (L, 's', None, None),
+    0x0456: (L, 'i', None, None),
+    0x0457: (G, 'dotlessi', 'over_dialytika', None),
+    0x0458: (L, 'j', None, None),
+    0x0459: (G, 'lje', None, None),
+    0x045A: (G, 'nje', None, None),
+    0x045B: (G, 'tshe', None, None),
+    0x045C: (G, 'kappa', 'over_tonos', None),
+    0x045D: (G, 'ii', 'over_grave', None),
+    0x045E: (L, 'y', 'over_breve', None),
+    0x045F: (G, 'dzhe', None, None),
+    0x0490: (G, 'Gheup', None, None),
+    0x0491: (G, 'gheup', None, None),
+}
+
+# Each script: its drawings and its map. Glyph names are one namespace.
+SCRIPTS = (('greek_glyphs.txt', GREEK), ('cyrillic_glyphs.txt', CYRILLIC))
+
 
 def parse(path):
     glyphs = {}
@@ -146,7 +254,20 @@ def byte(row):
 
 
 def main():
-    glyphs, order = parse(SRC)
+    glyphs, order, MAP = {}, [], {}
+    for fname, smap in SCRIPTS:
+        g1, o1 = parse(os.path.join(HERE, fname))
+        for nm in o1:
+            if nm in glyphs:
+                sys.exit('%s: glyph %s is drawn in another script too' % (fname, nm))
+        glyphs.update(g1)
+        order += o1
+        for cp in smap:
+            if cp in MAP:
+                sys.exit('U+%04X is in two scripts\' maps' % cp)
+        MAP.update(smap)
+    if len(order) > 255:
+        sys.exit('%d glyphs: a glyph number is a byte' % len(order))
     used = set()
     for cp, (kind, base, over, pre) in MAP.items():
         for nm in ([base] if kind == G else []) + [over, pre]:
@@ -161,8 +282,9 @@ def main():
 
     out = []
     out.append('/* SPDX-License-Identifier: LGPL-2.1-or-later */')
-    out.append('/* GENERATED by tools/make_greek_glyphs.py from tools/greek_glyphs.txt;')
-    out.append('   edit those and regenerate, not this. The tables of glyphrun.h. */')
+    out.append('/* GENERATED by tools/make_script_glyphs.py from tools/greek_glyphs.txt')
+    out.append('   and tools/cyrillic_glyphs.txt; edit those and regenerate, not this.')
+    out.append('   The tables of glyphrun.h. */')
     out.append('#include "glyphrun.h"')
     out.append('')
     out.append('/* Advance in source pixels; 0 for an overlay, which draws over the')
@@ -183,7 +305,7 @@ def main():
         out.append('    { %s },   /* %s */' % (', '.join('0x%02X' % byte(r) for r in glyphs[nm]['8']), nm))
     out.append('};')
     out.append('')
-    out.append('/* What draws a Greek character: base, a character of the face in use')
+    out.append('/* What draws a character: base, a character of the face in use')
     out.append('   (Unicode), when glyph is 0; glyph, over and pre, a glyph number plus')
     out.append('   one, or 0. By cp, for a binary search. */')
     out.append('const u16 rp_gk_char_count = %d;' % len(MAP))

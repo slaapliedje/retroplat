@@ -3,14 +3,16 @@
 #include "glyphrun.h"
 #include "utf8.h"
 
-/* The glyph tables are src/greek_glyphs.c, generated from
-   tools/greek_glyphs.txt by tools/make_greek_glyphs.py. */
+/* The glyph tables are src/script_glyphs.c, generated from
+   tools/greek_glyphs.txt and tools/cyrillic_glyphs.txt by
+   tools/make_script_glyphs.py. */
 
 const rp_gk_char *rp_gk_find(u32 cp)
 {
     u32 lo = 0, hi = rp_gk_char_count;
 
-    if (cp < 0x037E || (cp > 0x03CE && cp != 0x2126)) return NULL;
+    /* Below the first (all of Latin) or past the last: no search. */
+    if (cp < rp_gk_chars[0].cp || cp > rp_gk_chars[rp_gk_char_count - 1].cp) return NULL;
     while (lo < hi) {
         u32 mid = (lo + hi) / 2;
         if (rp_gk_chars[mid].cp == cp) return &rp_gk_chars[mid];
@@ -175,7 +177,7 @@ wp_bool rp_glyphrun_needed(const u8 *utf8, u32 len)
         u32 cp;
         u32 n = utf8_decode(utf8 + pos, len - pos, &cp);
         if (n == 0) { pos++; continue; }
-        if (cp >= 0x037E && rp_gk_find(cp) != NULL) return WP_TRUE;
+        if (rp_gk_find(cp) != NULL) return WP_TRUE;
         pos += n;
     }
     return WP_FALSE;
@@ -212,7 +214,7 @@ i32 rp_glyphrun_text(plat_gc *gc, const rp_glyphrun_face *face, i32 x, i32 y,
         const rp_gk_char *e;
 
         if (n == 0) { cp = '?'; n = 1; }
-        e = cp >= 0x037E ? rp_gk_find(cp) : NULL;
+        e = rp_gk_find(cp);
         if (!drawn_by_glyph(e)) {
             if (seg_n + 1 >= sizeof(seg)) GR_FLUSH();
             seg[seg_n++] = (char)face_byte(face, cp, e);

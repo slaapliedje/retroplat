@@ -137,8 +137,8 @@ static UBYTE rgb_to_pen(struct DrawInfo *dri, u8 r, u8 g, u8 b)
     return (UBYTE)dri->dri_Pens[(luminance < 384) ? TEXTPEN : SHINEPEN];
 }
 
-/* ---- Greek, which no Amiga font in ROM has ------------------------
-   Text with Greek in it goes through glyphrun.h: a capital the shape of
+/* ---- Greek and Cyrillic, which no Amiga font in ROM has ------------
+   Text with either in it goes through glyphrun.h: a letter the shape of
    a Latin one is that letter in the font in use, everything else
    retroplat's own glyph, scaled to the font's height, drawn over the
    RastPort with plat_draw_mono. The glyphs take the style the font
@@ -168,6 +168,46 @@ static u8 amiga_gr_native(void *ctx, u32 cp)
     return 0;
 }
 
+/* The face's capital height in pixels, read from its own 'H': the rows
+   from the topmost inked one down to the baseline. 0 when the font has
+   no 'H' or no ink in it. The last font asked about is remembered, since
+   every run of a paragraph asks again. Guessing it as three quarters of
+   the ascent (as the Mac does) came out at 8 for a Helvetica whose
+   capitals are 11, and so drew the 7-row glyphs beside them (2026-12-01,
+   Cyrillic, where half the small letters are the face's own). */
+static i32 amiga_cap_height(struct TextFont *tf)
+{
+    static struct TextFont *last_tf = NULL;
+    static i32 last_cap = 0;
+    const UBYTE *data;
+    const ULONG *loc;
+    ULONG off, w, bit;
+    i32 row, base;
+
+    if (tf == last_tf) return last_cap;
+    last_tf = tf;
+    last_cap = 0;
+    if ((UBYTE)'H' < tf->tf_LoChar || (UBYTE)'H' > tf->tf_HiChar || tf->tf_CharLoc == NULL ||
+        tf->tf_CharData == NULL) {
+        return 0;
+    }
+    loc = (const ULONG *)tf->tf_CharLoc;
+    off = loc['H' - tf->tf_LoChar] >> 16;
+    w = loc['H' - tf->tf_LoChar] & 0xFFFFu;
+    data = (const UBYTE *)tf->tf_CharData;
+    base = (i32)tf->tf_Baseline;
+    for (row = 0; row <= base && row < (i32)tf->tf_YSize; row++) {
+        const UBYTE *line = data + (ULONG)row * tf->tf_Modulo;
+        for (bit = off; bit < off + w; bit++) {
+            if (line[bit >> 3] & (0x80u >> (bit & 7u))) {
+                last_cap = base - row + 1;
+                return last_cap;
+            }
+        }
+    }
+    return 0;
+}
+
 i32 amiga_glyphrun(plat_gc *gc, struct RastPort *rp, struct TextFont *tf, i32 x, i32 y,
                    const u8 *utf8, u32 len, u8 r, u8 g, u8 b)
 {
@@ -181,9 +221,14 @@ i32 amiga_glyphrun(plat_gc *gc, struct RastPort *rp, struct TextFont *tf, i32 x,
     face.cellh = (i32)tf->tf_YSize;
     /* Topaz, in ROM, is cut like the ST's fonts, its capitals the cell
        above the baseline: sized by the cell. A disk or outline face has
-       room above its capitals, taken as three quarters of its ascent (CGTimes
-       at 13 pixels: 8 of 11), as on the Mac. */
-    face.cap = (tf->tf_Flags & FPF_ROMFONT) ? 0 : (((i32)tf->tf_Baseline + 1) * 3 + 2) / 4;
+       room above its capitals: sized by them, as its 'H' has them
+       (amiga_cap_height), else three quarters of its ascent. */
+    if (tf->tf_Flags & FPF_ROMFONT) {
+        face.cap = 0;
+    } else {
+        face.cap = amiga_cap_height(tf);
+        if (face.cap <= 0) face.cap = (((i32)tf->tf_Baseline + 1) * 3 + 2) / 4;
+    }
     face.glyph_dy = 0;       /* Text() inks the pen's row: the baseline is on it */
     face.thin = (wp_bool)(face.cap != 0);   /* a disk face's strokes are hairlines; topaz's are not */
     face.prop = (wp_bool)((tf->tf_Flags & FPF_PROPORTIONAL) != 0);

@@ -15,7 +15,7 @@ writing the same five backends again.
     include/glyphrun.h   for a backend: text in a script its fonts lack (Greek)
     src/                 the portable half: endian.c, utf8.c, fontpick.c, monobits.c,
                          polyfill.c (polygons by spans, wide lines as polygons),
-                         glyphrun.c and greek_glyphs.c (see "Scripts the fonts lack")
+                         glyphrun.c and script_glyphs.c (see "Scripts the fonts lack")
     backends/host/       stub + POSIX, for building and testing off-target
     backends/atari/      GEM / VDI / TOS -- and, through gem4xe, the Atari
                          8-bit: the *_gem4xe.c files (see below)
@@ -142,29 +142,33 @@ Two things a consumer should know:
 
 ## Scripts the fonts lack
 
-Greek is the first script the machines' own fonts cannot show, and it is shown
-two ways, each the machine's own:
+Greek was the first script the machines' own fonts cannot show, Cyrillic the
+second, and each is shown two ways, the machine's own:
 
-- **Bitmap screens (ST, Amiga, Mac)** draw it through `glyphrun.h`. A Greek
-  letter the shape of a Latin one (A, B, E ... omicron) is that letter in the
-  face in use; the rest are drawings of retroplat's own (`tools/greek_glyphs.txt`,
-  in the style of the ST's 8x16 and 8x8 system fonts, turned into
-  `src/greek_glyphs.c` by `tools/make_greek_glyphs.py`), scaled by whole pixels
+- **Bitmap screens (ST, Amiga, Mac)** draw it through `glyphrun.h`. A letter
+  the shape of a Latin one (Greek A, B, E ... omicron; Cyrillic А, В, Е ... а,
+  е, о) is that letter in the face in use; the rest are drawings of retroplat's
+  own (`tools/greek_glyphs.txt`, `tools/cyrillic_glyphs.txt`, in the style of
+  the ST's 8x16 and 8x8 system fonts, turned into `src/script_glyphs.c` by
+  `tools/make_script_glyphs.py`), scaled by whole pixels
   to the face and drawn with `plat_draw_mono`. A backend says how big the face's
   capitals are, where its baseline sits, and whether its strokes are hairlines
   (the Mac's and an Amiga disk font's are; the glyphs are then thinned to match).
   The ST keeps its own run walker, for its printers, but draws from the same
   tables.
 - **DOS text mode** loads the DOS code page made for the script into the VGA or
-  EGA font (737 for Greek), as a Greek DOS machine did, when the screen has
-  Greek on it, and 437 again when it does not (`backends/dos/draw_dos.c`). The
-  font is built from the ROM's own 437 font plus `tools/dos_greek_glyphs.txt`'s
+  EGA font (737 for Greek, 866 for Cyrillic), as a Greek or Russian DOS machine
+  did, when the screen has that script on it, and 437 again when it does not
+  (`backends/dos/draw_dos.c`). The font is built from the ROM's own 437 font
+  plus `tools/dos_greek_glyphs.txt`'s and `tools/dos_cyrillic_glyphs.txt`'s
   drawings, by recipes `tools/make_dos_codepages.py` writes. CGA, MDA and
   Hercules have the font in ROM and show only what 437 has.
 
-Another script is another drawing file and table in the same shape: a second
-`glyphrun` table for the bitmap screens, a second entry in
-`make_dos_codepages.py`'s `PAGES` (866 for Cyrillic, 862 for Hebrew) for DOS.
+Another script is another drawing file and map in `make_script_glyphs.py` for
+the bitmap screens, and another entry in `make_dos_codepages.py`'s `PAGES`
+(866 for Cyrillic, 862 for Hebrew) for DOS. An Amiga disk face is sized by
+its own 'H' (draw_amiga.c), since guessing its capitals from its ascent drew
+the glyphs a size too small beside it.
 
 ## Not here yet
 

@@ -354,7 +354,7 @@ static void form_put(int row, int col, u8 ch, u8 attr)
     int offset = (row * DOS_SCREEN_COLS + col) * 2;
 
     vmem[offset] = ch;
-    vmem[offset + 1] = attr;
+    vmem[offset + 1] = dos_attr(attr);
 }
 
 static void form_cursor(int row, int col, wp_bool show)

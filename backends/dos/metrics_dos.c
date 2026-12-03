@@ -56,13 +56,23 @@ wp_status plat_font_metrics_get(plat_font *f, plat_font_metrics *out)
     return WP_OK;
 }
 
+u32 dos_text_cells(const u8 *utf8, u32 len)
+{
+    u32 pos = 0, cells = 0;
+
+    while (pos < len) {
+        u32 cp, n = utf8_decode(utf8 + pos, len - pos, &cp);
+        if (n == 0) { pos++; cells++; continue; }
+        cells += utf8_east_asian_wide(cp) ? 2u : 1u;
+        pos += n;
+    }
+    return cells;
+}
+
 wp_status plat_measure_text(plat_font *f, const u8 *utf8, u32 len,
                              i32 *width_twips_out)
 {
-    u32 cp_count;
-
     if (f == NULL || width_twips_out == NULL) return WP_ERR;
-    cp_count = utf8_cp_count(utf8, len);
-    *width_twips_out = DOS_CELL_WIDTH_TWIPS * (i32)cp_count;
+    *width_twips_out = DOS_CELL_WIDTH_TWIPS * (i32)dos_text_cells(utf8, len);
     return WP_OK;
 }

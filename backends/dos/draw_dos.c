@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 #include <stddef.h>
 #include <i86.h>
+#include <conio.h>
 #include <string.h>
 #include "platform.h"
 #include "utf8.h"
 #include "metrics_dos_internal.h"
+#include "wideglyph.h"
 
 #include "dos_codepages.h"
 
@@ -177,25 +179,6 @@ static u8 screen_byte(u32 cp, u32 *unmapped)
     return (u8)'?';
 }
 
-static void screen_from_utf8(const u8 *utf8, u32 len, u8 *out, u32 out_cap, u32 *out_len)
-{
-    u32 pos = 0, written = 0, unmapped = 0;
-
-    while (pos < len && written < out_cap) {
-        u32 cp;
-        u32 n = utf8_decode(utf8 + pos, len - pos, &cp);
-
-        if (n == 0) {
-            out[written++] = '?';
-            pos++;
-            continue;
-        }
-        out[written++] = screen_byte(cp, &unmapped);
-        pos += n;
-    }
-    *out_len = written;
-}
-
 /* The adapter's cell height when it takes a loaded font: 16 (VGA) or 14
    (EGA), else 0. AH=12h BL=10h answers BL unchanged on an adapter older
    than the EGA; AX=1130h answers the cell height in CX. */
@@ -298,10 +281,205 @@ static void load_page(u8 page)
     g_screen_page = page;
 }
 
+/* ------------------------------------------------------------------ */
+/* The second font: wide characters (M27 T27.5)                         */
+/* ------------------------------------------------------------------ */
+
+/* Text mode has 256 characters; an EGA or VGA can show 512, the second
+   256 where bit 3 of a cell's attribute is set. Japanese is drawn from
+   those: a wide character is two cells, so 128 of them, read from
+   WPCJK.FNT (wideglyph.h). Each frame counts the wide characters it
+   draws and frame_end gives the slots to the 128 it has most of, leaving
+   one already loaded where it is; what has no slot, or no drawing, is
+   shown as "[]". A glyph's blank half needs no slot: it is a space. On
+   an adapter that takes no font, a wide character is "?" and a space.
+
+   Bit 3 is also the bright bit, so while the second font is on no cell
+   may be bright: the colour planes are masked to the plain eight, bold
+   text takes another colour, and every attribute anyone writes goes
+   through dos_attr. On a VGA the cells go 8 dots wide, as an EGA's are:
+   at 9 the two halves of a character stood a blank column apart. */
+
+#define WIDE_PAIRS 128
+#define WIDE_SEEN  192          /* different wide characters counted a frame */
+#define WIDE_NO_GLYPH 0x8000u   /* in g_pair_bits: the file has none */
+
+static wp_bool g_wide_on = WP_FALSE;
+static u16 g_pair_cp[WIDE_PAIRS];        /* the character in each slot, 0 none */
+static u16 g_pair_bits[WIDE_PAIRS];      /* bit 0 its left half has ink, bit 1 its right */
+static u16 g_seen_cp[WIDE_SEEN];
+static u16 g_seen_n[WIDE_SEEN];
+static u16 g_seen_count;
+
+wp_bool dos_wide_on(void)
+{
+    return g_wide_on;
+}
+
+u8 dos_attr(u8 attr)
+{
+    u8 bg, fg;
+
+    if (!g_wide_on || !(attr & 0x08)) return attr;
+    bg = (u8)((attr >> 4) & 0x07);
+    fg = (u8)(attr & 0x07);
+    /* Bright white and dark grey have no plain twin of their own: cyan
+       on a dark ground, blue on grey, so a bold word or a menu's letter
+       still stands out. */
+    if (fg == 7) fg = (u8)(bg == 7 || bg == 3 ? 1 : 3);
+    if (fg == 0) fg = (u8)(bg == 7 ? 1 : 7);
+    if (fg == bg) fg = (u8)(bg == 7 ? 0 : 7);
+    return (u8)((attr & 0xF0) | fg);
+}
+
+static void note_wide(u32 cp)
+{
+    u16 i;
+
+    if (cp > 0xFFFFu) return;
+    for (i = 0; i < g_seen_count; i++) {
+        if (g_seen_cp[i] == (u16)cp) {
+            if (g_seen_n[i] != 0xFFFFu) g_seen_n[i]++;
+            return;
+        }
+    }
+    if (g_seen_count < WIDE_SEEN) {
+        g_seen_cp[g_seen_count] = (u16)cp;
+        g_seen_n[g_seen_count++] = 1;
+    }
+}
+
+static i16 pair_of(u32 cp)
+{
+    i16 i;
+
+    if (cp == 0 || cp > 0xFFFFu) return -1;
+    for (i = 0; i < WIDE_PAIRS; i++) if (g_pair_cp[i] == (u16)cp) return i;
+    return -1;
+}
+
+/* Attribute bit 3 picks the second font (on) or brightness (off). */
+static void font_select(wp_bool on)
+{
+    union REGPACK rp;
+
+    memset(&rp, 0, sizeof(rp));
+    rp.w.ax = 0x1103;
+    rp.h.bl = (u8)(on ? 0x04 : 0x00);      /* bit 3 clear: block 0; set: block 1 */
+    intr(0x10, &rp);
+    memset(&rp, 0, sizeof(rp));
+    rp.w.ax = 0x1000;                      /* the attribute controller's plane mask */
+    rp.h.bl = 0x12;
+    rp.h.bh = (u8)(on ? 0x07 : 0x0F);
+    intr(0x10, &rp);
+}
+
+/* A VGA's cells 8 dots wide, or 9 again: the dot clock, the sequencer's
+   8/9 bit and the pel panning that goes with it. */
+static void vga_dots(wp_bool eight)
+{
+    u8 misc, mode;
+
+    if (font_rows() != 16) return;         /* an EGA's are 8 already */
+    outp(0x3C4, 0x00); outp(0x3C5, 0x01);  /* hold the sequencer */
+    misc = (u8)inp(0x3CC);
+    outp(0x3C2, eight ? (misc & ~0x0C) : ((misc & ~0x0C) | 0x04));
+    outp(0x3C4, 0x01);
+    mode = (u8)inp(0x3C5);
+    outp(0x3C5, eight ? (mode | 0x01) : (mode & ~0x01));
+    outp(0x3C4, 0x00); outp(0x3C5, 0x03);
+    (void)inp(0x3DA);
+    outp(0x3C0, 0x33);                     /* panning, the screen left on */
+    outp(0x3C0, eight ? 0x00 : 0x08);
+}
+
+/* Slot's glyph into the second font. */
+static void load_pair(i16 slot, const u16 *glyph)
+{
+    union REGPACK rp;
+    u8 rows = font_rows(), r;
+    u16 left = 0, right = 0;
+
+    for (r = 0; r < rows; r++) {
+        u16 bits = rows == 16 ? glyph[r] : glyph[r + 1];
+        if (rows == 14) {                  /* the outer rows joined to their neighbours */
+            if (r == 0) bits |= glyph[0];
+            if (r == 13) bits |= glyph[15];
+        }
+        g_font_buf[r] = (u8)(bits >> 8);
+        g_font_buf[rows + r] = (u8)bits;
+        left |= (u16)(bits >> 8);
+        right |= (u16)(bits & 0xFF);
+    }
+    g_pair_bits[slot] = (u16)((left != 0 ? 1 : 0) | (right != 0 ? 2 : 0));
+    memset(&rp, 0, sizeof(rp));
+    rp.w.ax = 0x1100;
+    rp.h.bh = rows;
+    rp.h.bl = 1;
+    rp.w.cx = 2;
+    rp.w.dx = (u16)(slot * 2);
+    rp.w.es = FP_SEG(g_font_buf);
+    rp.w.bp = FP_OFF(g_font_buf);
+    intr(0x10, &rp);
+}
+
+/* The frame's wide characters into slots; WP_TRUE when that changed what
+   the screen would show. */
+static wp_bool wide_frame_end(void)
+{
+    static u8 keep[WIDE_PAIRS];
+    wp_bool changed = WP_FALSE;
+    u16 n, i;
+
+    if (g_seen_count == 0) {
+        if (!g_wide_on) return WP_FALSE;
+        g_wide_on = WP_FALSE;
+        font_select(WP_FALSE);
+        vga_dots(WP_FALSE);
+        return WP_TRUE;
+    }
+    if (font_rows() == 0) return WP_FALSE;
+    /* The most used first: at most 192, so a plain selection sort. */
+    for (n = 0; n < g_seen_count && n < WIDE_PAIRS; n++) {
+        u16 best = n, t;
+        for (i = (u16)(n + 1); i < g_seen_count; i++) if (g_seen_n[i] > g_seen_n[best]) best = i;
+        t = g_seen_cp[n]; g_seen_cp[n] = g_seen_cp[best]; g_seen_cp[best] = t;
+        t = g_seen_n[n]; g_seen_n[n] = g_seen_n[best]; g_seen_n[best] = t;
+    }
+    memset(keep, 0, sizeof(keep));
+    for (i = 0; i < n; i++) {
+        i16 s = pair_of(g_seen_cp[i]);
+        if (s >= 0) keep[s] = 1;
+    }
+    {
+        i16 s = 0;
+        for (i = 0; i < n; i++) {
+            const u16 *g;
+            if (pair_of(g_seen_cp[i]) >= 0) continue;
+            while (s < WIDE_PAIRS && keep[s]) s++;
+            if (s >= WIDE_PAIRS) break;
+            keep[s] = 1;
+            g_pair_cp[s] = g_seen_cp[i];
+            g = rp_wide_rows(g_seen_cp[i]);
+            if (g != NULL) load_pair(s, g);
+            else g_pair_bits[s] = WIDE_NO_GLYPH;
+            changed = WP_TRUE;
+        }
+    }
+    if (!g_wide_on) {
+        g_wide_on = WP_TRUE;
+        font_select(WP_TRUE);
+        vga_dots(WP_TRUE);
+        changed = WP_TRUE;
+    }
+    return changed;
+}
+
 void dos_codepage_frame_begin(void)
 {
     u8 i;
 
+    g_seen_count = 0;
     for (i = 0; i < DOS_CODEPAGE_COUNT; i++) g_frame_need[i] = 0;
 }
 
@@ -309,6 +487,7 @@ wp_bool dos_codepage_frame_end(void)
 {
     u8 want = 0, i;
     u16 most = 0;
+    wp_bool wide = wide_frame_end();
 
     /* the page with the most; on a tie, the one loaded stays */
     for (i = 0; i < DOS_CODEPAGE_COUNT; i++) {
@@ -318,9 +497,10 @@ wp_bool dos_codepage_frame_end(void)
             want = (u8)(i + 1);
         }
     }
-    if (want == g_screen_page) return WP_FALSE;
-    if (font_rows() == 0) return WP_FALSE;
+    if (want == g_screen_page) return wide;
+    if (font_rows() == 0) return wide;
     load_page(want);
+    if (g_wide_on) font_select(WP_TRUE);   /* a BIOS may take it back with the font */
     return WP_TRUE;
 }
 
@@ -331,7 +511,13 @@ u16 dos_codepage_shown(void)
 
 void dos_codepage_reset(void)
 {
+    if (g_wide_on) {
+        g_wide_on = WP_FALSE;
+        font_select(WP_FALSE);
+        vga_dots(WP_FALSE);
+    }
     if (g_screen_page != 0) load_page(0);
+    rp_wide_release();
 }
 
 /* r,g,b -> nearest of the 16 real, standard CGA/EGA/VGA text-mode
@@ -413,16 +599,12 @@ wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
                           const u8 *utf8, u32 len, u8 r, u8 g, u8 b)
 {
     dos_font *df = (dos_font *)f;
-    u8 native[256];
-    u32 out_len;
     u8 fg;
-    u8 attr;
-    u32 i;
+    u32 pos = 0, unmapped = 0;
+    i32 col = x;
 
     WP_UNUSED(gc);
     if (df == NULL || utf8 == NULL) return WP_ERR;
-
-    screen_from_utf8(utf8, len, native, (u32)sizeof(native), &out_len);
 
     fg = rgb_to_dos_color(r, g, b, 16);
     if (df->bold) fg |= 0x08;  /* intensity bit -- the standard DOS-text-mode "bold" convention */
@@ -434,12 +616,32 @@ wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
        status-line text was rendering as solid black-on-black (its own
        PREVIOUSLY-drawn light-gray fill silently overwritten by a hard-
        coded black background here) and so was completely invisible. */
-    for (i = 0; i < out_len; i++) {
-        i32 col = x + (i32)i;
-        u8 existing_bg = (u8)(dos_get_cell_attr(col, y) & 0xF0);
+    while (pos < len) {
+        u32 cp, n = utf8_decode(utf8 + pos, len - pos, &cp);
+        u8 attr = dos_attr((u8)((dos_get_cell_attr(col, y) & 0xF0) | (fg & 0x0F)));
 
-        attr = (u8)(existing_bg | (fg & 0x0F));
-        dos_put_cell(col, y, native[i], attr);
+        if (n == 0) {
+            dos_put_cell(col++, y, '?', attr);
+            pos++;
+            continue;
+        }
+        if (utf8_east_asian_wide(cp)) {
+            i16 s = g_wide_on ? pair_of(cp) : -1;
+            /* A character half off the screen's edge is not drawn. */
+            note_wide(cp);
+            if (s >= 0 && g_pair_bits[s] != WIDE_NO_GLYPH && col + 1 < DOS_SCREEN_COLS) {
+                u16 ink = g_pair_bits[s];
+                dos_put_cell(col, y, (u8)((ink & 1) ? s * 2 : ' '), (u8)((ink & 1) ? attr | 0x08 : attr));
+                dos_put_cell(col + 1, y, (u8)((ink & 2) ? s * 2 + 1 : ' '), (u8)((ink & 2) ? attr | 0x08 : attr));
+            } else {
+                dos_put_cell(col, y, (u8)(font_rows() != 0 ? '[' : '?'), attr);
+                dos_put_cell(col + 1, y, (u8)(font_rows() != 0 ? ']' : ' '), attr);
+            }
+            col += 2;
+        } else {
+            dos_put_cell(col++, y, screen_byte(cp, &unmapped), attr);
+        }
+        pos += n;
     }
     return WP_OK;
 }

@@ -26,8 +26,15 @@ wp_bool rp_wide_is(u32 cp)
    multiplicative hash, so neighbouring kana and the Kanji of one text
    spread over all of them. */
 #define WIDE_WAYS 8
+#ifdef __DOS__
+/* Text mode reads a glyph once, into the adapter's font (draw_dos.c),
+   and its heap is what 640 KB leaves: a token cache. */
+#define WIDE_SLOTS_MAX 16
+#define WIDE_SLOTS_MIN 8
+#else
 #define WIDE_SLOTS_MAX 512
 #define WIDE_SLOTS_MIN 128
+#endif
 
 typedef struct {
     u32 cp;                        /* 0: empty */

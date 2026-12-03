@@ -54,4 +54,15 @@ wp_bool dos_codepage_frame_end(void);
 u16 dos_codepage_shown(void);
 void dos_codepage_reset(void);
 
+/* The wide characters, Japanese (draw_dos.c, "The second font"): two
+   cells each, from 256 more characters an EGA or VGA shows where bit 3
+   of a cell's attribute is set -- the bit that otherwise means bright.
+   While they are on, dos_wide_on, every attribute written straight to
+   video memory goes through dos_attr, which takes the bit off and keeps
+   the text readable; off, it answers the attribute as it is. */
+wp_bool dos_wide_on(void);
+u8 dos_attr(u8 attr);
+/* The cells text takes: two for a wide character, one for any other. */
+u32 dos_text_cells(const u8 *utf8, u32 len);
+
 #endif /* WP_DOS_METRICS_INTERNAL_H */

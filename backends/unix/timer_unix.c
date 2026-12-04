@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+#include <sys/types.h>
+#include <sys/times.h>
+#include <limits.h>
+#include <poll.h>
+#include <unistd.h>
+#include "platform.h"
+
+/* SVR4.0 has no clock_gettime. times() counts clock ticks since some past
+   moment and no one sets it back, which gettimeofday's clock can be. */
+u32 plat_ticks_ms(void)
+{
+    static u32 hz = 0;
+    struct tms t;
+    u32 now;
+
+    if (hz == 0) {
+        long v = sysconf(_SC_CLK_TCK);
+        hz = v > 0 ? (u32)v : 100u;
+    }
+    now = (u32)times(&t);
+    /* Whole seconds and the rest apart, so the product stays in 32 bits. */
+    return now / hz * 1000u + now % hz * 1000u / hz;
+}
+
+void plat_sleep_ms(u32 ms)
+{
+    (void)poll(NULL, 0, (int)ms);
+}

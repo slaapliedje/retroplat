@@ -15,6 +15,8 @@
 #   make check-amiga    m68k-amigaos-gcc
 #   make check-mac      Retro68's m68k-apple-macos-gcc
 #   make check-dos      Open Watcom wcc
+#   make check-unix     this machine's cc and curses: backends/unix, with
+#                       the text-cell code it shares with DOS
 #   make check-iigs     ORCA/C via Golden Gate (portable half only, so far)
 #   make check-all      every toolchain that is installed
 #
@@ -66,7 +68,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-mac check-dos check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-mac check-dos check-unix check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -147,12 +149,23 @@ check-mac:
 
 check-dos:
 	@mkdir -p $(BUILD)/dos
-	@for f in $(PORTABLE_SRC) backends/dos/*.c; do \
-		env $(DOS_ENV) $(DOSCC) $(CFLAGS_DOS) -i=include -i=backends/dos \
+	@for f in $(PORTABLE_SRC) backends/textcell/*.c backends/dos/*.c; do \
+		env $(DOS_ENV) $(DOSCC) $(CFLAGS_DOS) -i=include -i=backends/textcell -i=backends/dos \
 			-i=$(DOS_TOOLROOT)/h \
 			-fo=$(BUILD)/dos/`basename $$f .c`.o $$f || exit 1; \
 	done
-	@echo "check-dos: DOS text-mode backend"
+	@echo "check-dos: DOS text-mode backend (with backends/textcell)"
+
+# The Unix backend (AMIX, Atari System V; any curses) and the text-cell
+# code it shares with DOS, strict C89 against the seam's headers alone.
+# Its SVR4 build is RetroWP's `make unix`, which needs the AMIX sysroot.
+check-unix:
+	@mkdir -p $(BUILD)/unix
+	@for f in backends/textcell/*.c backends/unix/*.c; do \
+		$(CC) -std=c89 -pedantic -Wall -Wextra -Werror -O2 -Iinclude -Ibackends/textcell \
+			-Ibackends/unix -c $$f -o $(BUILD)/unix/`basename $$f .c`.o || exit 1; \
+	done
+	@echo "check-unix: Unix terminal backend (with backends/textcell)"
 
 # No IIGS backend yet: this gates the portable half under ORCA/C (16-bit
 # int, 32-bit pointers) so backends/iigs/ is gated from its first file.
@@ -168,6 +181,7 @@ check-all: check
 	@pkg-config --exists $(QTPKG) && $(MAKE) check-qt || echo "-- no Qt5, skipped"
 	@test -x $(MACCC) && $(MAKE) check-mac || echo "-- no Mac toolchain, skipped"
 	@test -x $(DOSCC) && $(MAKE) check-dos || echo "-- no DOS toolchain, skipped"
+	@echo '#include <curses.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-unix || echo "-- no curses, skipped"
 	@test -x $(IIX) && $(MAKE) check-iigs || echo "-- no ORCA/C (Golden Gate iix), skipped"
 
 clean:

@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
+/* A later Unix hides sigaction and the rest from strict C89 unless asked
+   (SVR4.0 shows them all, and predefines SVR4). */
+#if !defined(SVR4) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 500
+#endif
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -14,9 +19,14 @@
 #include "platform.h"
 
 /* SVR4.0's <sys/socket.h> declares none of them. */
+#ifdef SVR4
 int socket(int domain, int type, int protocol);
 int connect(int s, struct sockaddr *name, int namelen);
 int getsockopt(int s, int level, int optname, char *optval, int *optlen);
+typedef int rp_socklen;
+#else
+typedef socklen_t rp_socklen;
+#endif
 
 /* plat_transport on a System V Release 4 Unix (AMIX, Atari System V):
      "tcp:<host>:<port>"        a socket; <host> a name or an IPv4 address
@@ -68,7 +78,8 @@ static wp_status open_tcp(const char *hostport, u32 connect_timeout_ms, unix_tra
     struct sockaddr_in sa;
     size_t n;
     long port;
-    int fd, flags, on_err = 0, elen = (int)sizeof(on_err);
+    int fd, flags, on_err = 0;
+    rp_socklen elen = (rp_socklen)sizeof(on_err);
 
     if (colon == NULL) return WP_ERR;
     n = (size_t)(colon - hostport);
@@ -85,14 +96,14 @@ static wp_status open_tcp(const char *hostport, u32 connect_timeout_ms, unix_tra
     if (sa.sin_addr.s_addr == 0) {
         struct hostent *h = gethostbyname(host);
         if (h == NULL || h->h_length != 4) return WP_ERR;
-        memcpy(&sa.sin_addr, h->h_addr, 4);
+        memcpy(&sa.sin_addr, h->h_addr_list[0], 4);
     }
 
     fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return WP_ERR;
     flags = fcntl(fd, F_GETFL, 0);
     fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-    if (connect(fd, (struct sockaddr *)&sa, (int)sizeof(sa)) < 0) {
+    if (connect(fd, (struct sockaddr *)&sa, (rp_socklen)sizeof(sa)) < 0) {
         struct pollfd pfd;
         /* A connect that waits is EINPROGRESS, or EAGAIN where the
            socket is a stream of System V's. */
@@ -100,7 +111,7 @@ static wp_status open_tcp(const char *hostport, u32 connect_timeout_ms, unix_tra
         pfd.fd = fd;
         pfd.events = POLLOUT;
         if (poll(&pfd, 1, (int)connect_timeout_ms) <= 0
-            || getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&on_err, &elen) < 0 || on_err != 0) {
+            || getsockopt(fd, SOL_SOCKET, SO_ERROR, (void *)&on_err, &elen) < 0 || on_err != 0) {
             close(fd);
             return WP_ERR;
         }

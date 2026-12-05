@@ -13,27 +13,6 @@
 /* plat_utf8_to_native and plat_native_to_utf8 are code page 437, the
    PC's own: what DOS files and printers take. The SCREEN may differ --
    see "The screen's code page" below. */
-/* Code page 437's upper half, 0x80-0xFF, as Unicode: the PC's accented
-   letters, box-drawing characters and symbols. */
-static const u16 g_cp437_hi[128] = {
-    0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7,
-    0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5,
-    0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9,
-    0x00FF, 0x00D6, 0x00DC, 0x00A2, 0x00A3, 0x00A5, 0x20A7, 0x0192,
-    0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1, 0x00AA, 0x00BA,
-    0x00BF, 0x2310, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB,
-    0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556,
-    0x2555, 0x2563, 0x2551, 0x2557, 0x255D, 0x255C, 0x255B, 0x2510,
-    0x2514, 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x255E, 0x255F,
-    0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256C, 0x2567,
-    0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256B,
-    0x256A, 0x2518, 0x250C, 0x2588, 0x2584, 0x258C, 0x2590, 0x2580,
-    0x03B1, 0x00DF, 0x0393, 0x03C0, 0x03A3, 0x03C3, 0x00B5, 0x03C4,
-    0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229,
-    0x2261, 0x00B1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00F7, 0x2248,
-    0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0
-};
-
 wp_status plat_utf8_to_native(const u8 *utf8, u32 len,
                                u8 *out, u32 out_cap, u32 *out_len,
                                u32 *unmapped_count)
@@ -59,7 +38,7 @@ wp_status plat_utf8_to_native(const u8 *utf8, u32 len,
             out[written++] = (u8)cp;
         } else {
             u32 k;
-            for (k = 0; k < 128 && g_cp437_hi[k] != cp; k++) {}
+            for (k = 0; k < 128 && tcell_cp437_hi[k] != cp; k++) {}
             if (k < 128) {
                 out[written++] = (u8)(0x80 + k);
             } else {
@@ -92,7 +71,7 @@ wp_status plat_native_to_utf8(const u8 *native, u32 len,
             out[written++] = native[i];
             continue;
         }
-        n = utf8_encode(g_cp437_hi[native[i] - 0x80], seq);
+        n = utf8_encode(tcell_cp437_hi[native[i] - 0x80], seq);
         if (written + n > out_cap) break;
         for (k = 0; k < n; k++) out[written++] = seq[k];
     }
@@ -159,13 +138,13 @@ static u32 near_letter(u32 cp)
    that have it when 437 does not. */
 static u8 screen_byte(u32 cp, u32 *unmapped)
 {
-    const u16 *cur = g_screen_page == 0 ? g_cp437_hi : dos_codepages[g_screen_page - 1].hi;
+    const u16 *cur = g_screen_page == 0 ? tcell_cp437_hi : dos_codepages[g_screen_page - 1].hi;
     u8 b;
     u8 f;
 
     if (cp <= 0x7F) return (u8)cp;
     cp = near_letter(cp);
-    if (page_slot(g_cp437_hi, cp) == 0) {
+    if (page_slot(tcell_cp437_hi, cp) == 0) {
         u8 i;
         for (i = 0; i < DOS_CODEPAGE_COUNT; i++) {
             if (page_slot(dos_codepages[i].hi, cp) != 0 && g_frame_need[i] != 0xFFFFu) g_frame_need[i]++;
@@ -520,46 +499,6 @@ void dos_codepage_reset(void)
     rp_wide_release();
 }
 
-/* r,g,b -> nearest of the 16 real, standard CGA/EGA/VGA text-mode
-   colors (squared RGB distance) -- unlike the monochrome ST/Mac
-   backends' own luminance-threshold approximations, DOS text mode
-   genuinely has this many real colors available, so a real nearest-
-   match is both possible and worthwhile here. */
-static const u8 dos_palette[16][3] = {
-    {0x00, 0x00, 0x00}, {0x00, 0x00, 0xAA}, {0x00, 0xAA, 0x00}, {0x00, 0xAA, 0xAA},
-    {0xAA, 0x00, 0x00}, {0xAA, 0x00, 0xAA}, {0xAA, 0x55, 0x00}, {0xAA, 0xAA, 0xAA},
-    {0x55, 0x55, 0x55}, {0x55, 0x55, 0xFF}, {0x55, 0xFF, 0x55}, {0x55, 0xFF, 0xFF},
-    {0xFF, 0x55, 0x55}, {0xFF, 0x55, 0xFF}, {0xFF, 0xFF, 0x55}, {0xFF, 0xFF, 0xFF}
-};
-
-/* `count` is 16 for a foreground, 8 for a background: with the
-   adapter's blink attribute on, as the BIOS leaves it, bit 7 of a cell's
-   attribute is BLINK, not a bright background -- so a fill nearest
-   white (15) made attribute 0xF0, grey with its text blinking. RetroWP's
-   Help is filled white, and its page blinked on every machine; a
-   screenshot in the off phase looked like a page with nothing on it but
-   its selected link (whose own fill is grey, 7). Turning blink off
-   (INT 10h AX=1003h) is EGA/VGA only, so the background stays in the
-   eight every adapter shows. */
-static u8 rgb_to_dos_color(u8 r, u8 g, u8 b, u8 count)
-{
-    u32 best_dist = 0xFFFFFFFFul;
-    u8 best = 0;
-    u8 i;
-
-    for (i = 0; i < count; i++) {
-        i32 dr = (i32)r - (i32)dos_palette[i][0];
-        i32 dg = (i32)g - (i32)dos_palette[i][1];
-        i32 db = (i32)b - (i32)dos_palette[i][2];
-        u32 dist = (u32)(dr * dr + dg * dg + db * db);
-
-        if (dist < best_dist) {
-            best_dist = dist;
-            best = i;
-        }
-    }
-    return best;
-}
 
 static unsigned char __far *dos_video_mem(void)
 {
@@ -598,7 +537,7 @@ static u8 dos_get_cell_attr(i32 col, i32 row)
 wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
                           const u8 *utf8, u32 len, u8 r, u8 g, u8 b)
 {
-    dos_font *df = (dos_font *)f;
+    tcell_font *df = (tcell_font *)f;
     u8 fg;
     u32 pos = 0, unmapped = 0;
     i32 col = x;
@@ -606,7 +545,7 @@ wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
     WP_UNUSED(gc);
     if (df == NULL || utf8 == NULL) return WP_ERR;
 
-    fg = rgb_to_dos_color(r, g, b, 16);
+    fg = tcell_color(r, g, b, 16);
     if (df->bold) fg |= 0x08;  /* intensity bit -- the standard DOS-text-mode "bold" convention */
 
     /* Preserves whatever background is already at each cell (a plain
@@ -681,7 +620,7 @@ wp_status plat_draw_polyline(plat_gc *gc, const i32 *xy, u16 n, i32 width,
 wp_status plat_fill_rect(plat_gc *gc, i32 x, i32 y, i32 w, i32 h,
                           u8 r, u8 g, u8 b)
 {
-    u8 bg = rgb_to_dos_color(r, g, b, 8);
+    u8 bg = tcell_color(r, g, b, 8);
     u8 attr = (u8)(bg << 4);  /* black foreground on the requested background */
     i32 row, col;
 

@@ -24,6 +24,9 @@ writing the same five backends again.
     backends/amiga/      AmigaOS
     backends/mac/        Mac Classic Toolbox
     backends/dos/        DOS text mode (Open Watcom)
+    backends/unix/       a Unix terminal through curses (AMIX, Atari System V)
+    backends/textcell/   what DOS and Unix share: the cell metrics, the
+                         dialogs, and tcell.h, the text-cell screen each gives
     backends/qt/         Qt5 + QPainter (Linux, Windows, macOS)
     backends/win32/      Win32 GDI
 
@@ -48,6 +51,7 @@ makes it shareable.
     make check-amiga    m68k-amigaos-gcc
     make check-mac      Retro68's m68k-apple-macos-gcc
     make check-dos      Open Watcom wcc
+    make check-unix     this machine's cc and curses
     make check-qt       Qt5 via pkg-config
     make check-iigs     ORCA/C via Golden Gate (portable half, so far)
     make check-all      every toolchain that is installed

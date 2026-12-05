@@ -1,57 +1,37 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 #include <stddef.h>
 #include <string.h>
-#include <i86.h>
 #include "platform.h"
-#include "metrics_dos_internal.h"
+#include "tcell.h"
 
 /* Real, modal, blocking dialogs (T14.5) using the bottom screen row as
    a one-line prompt -- the "numbered text prompt on DOS" shape
    engine/include/platform.h's own plat_dialog_choice doc comment
-   already anticipated, predating this milestone. There is no form_do()-
-   equivalent widget toolkit in plain BIOS text mode, so this reads keys
-   directly via INT 16h in its own small blocking loop, the same way
-   Atari's form_do() call and Mac's ModalDialog() each block their own
-   caller until a choice is made -- a real, expected shape for a modal
-   dialog on any backend, not a shortcut unique to DOS. */
+   already anticipated, predating this milestone. A text screen has no
+   form_do()-equivalent widget toolkit, so this reads keys itself in its
+   own small blocking loop, the same way Atari's form_do() call and Mac's
+   ModalDialog() each block their own caller until a choice is made -- a
+   real, expected shape for a modal dialog on any backend. Written for
+   DOS (T14.5), shared by every text-cell backend since M28 (tcell.h). */
 
-#define WP_DOS_DIALOG_ROW (DOS_SCREEN_ROWS - 1)
+#define WP_DOS_DIALOG_ROW (tcell_rows() - 1)
 #define WP_DOS_DIALOG_ATTR 0x70  /* black on light gray -- reads as a prompt bar, matching the title bar's own convention */
-
-typedef unsigned char __far *dos_dialog_video_ptr;
-
-static dos_dialog_video_ptr dialog_video_mem(void)
-{
-    return (dos_dialog_video_ptr)MK_FP(0xB800, 0);
-}
 
 static void dialog_clear_row(void)
 {
-    dos_dialog_video_ptr vmem = dialog_video_mem();
     int col;
-    int offset;
 
-    for (col = 0; col < DOS_SCREEN_COLS; col++) {
-        offset = (WP_DOS_DIALOG_ROW * DOS_SCREEN_COLS + col) * 2;
-        vmem[offset] = ' ';
-        vmem[offset + 1] = WP_DOS_DIALOG_ATTR;
-    }
+    for (col = 0; col < tcell_cols(); col++) tcell_put(WP_DOS_DIALOG_ROW, col, ' ', WP_DOS_DIALOG_ATTR);
 }
 
-/* ASCII-only, same limitation platform/dos/draw_dos.c's own plat_utf8_
-   to_native already documents -- a real CP437 table is future work,
-   not attempted here. */
+/* ASCII only: anything else shows as '?'. */
 static void dialog_print(int col, const u8 *utf8, u32 len)
 {
-    dos_dialog_video_ptr vmem = dialog_video_mem();
     u32 i;
 
-    for (i = 0; i < len && col + (int)i < DOS_SCREEN_COLS; i++) {
-        int offset = (WP_DOS_DIALOG_ROW * DOS_SCREEN_COLS + col + (int)i) * 2;
+    for (i = 0; i < len && col + (int)i < tcell_cols(); i++) {
         u8 c = utf8[i];
-
-        vmem[offset] = (c >= 0x20 && c < 0x7F) ? c : (u8)'?';
-        vmem[offset + 1] = WP_DOS_DIALOG_ATTR;
+        tcell_put(WP_DOS_DIALOG_ROW, col + (int)i, (c >= 0x20 && c < 0x7F) ? c : (u8)'?', WP_DOS_DIALOG_ATTR);
     }
 }
 
@@ -64,13 +44,15 @@ static void dialog_print_cstr(int col, const char *s)
     dialog_print(col, p, len);
 }
 
+/* A key's character; a change of the screen's size is not a key. */
 static u8 dialog_read_key(void)
 {
-    union REGS regs;
+    u8 ascii, scan;
 
-    regs.h.ah = 0x00;
-    int86(0x16, &regs, &regs);
-    return regs.h.al;
+    do {
+        tcell_key(&ascii, &scan);
+    } while (ascii == 0 && scan == TCELL_SCAN_RESIZE);
+    return ascii;
 }
 
 wp_status plat_dialog_message(plat_window *parent, plat_dialog_kind kind,
@@ -117,16 +99,10 @@ wp_status plat_dialog_message(plat_window *parent, plat_dialog_kind kind,
    row, and the row used to drop the options past column 76 from view
    while their digits still picked them. */
 #define WP_DOS_BOX_ATTR 0x70
-/* Far: the 64 KB near data group (DGROUP) has no 2 KB to spare. */
-static u8 __far g_box_save[(PLAT_FORM_MAX_FIELDS + 5) * DOS_SCREEN_COLS * 2];
 
 static void box_put(int row, int col, u8 ch)
 {
-    dos_dialog_video_ptr vmem = dialog_video_mem();
-    int offset = (row * DOS_SCREEN_COLS + col) * 2;
-
-    vmem[offset] = ch;
-    vmem[offset + 1] = WP_DOS_BOX_ATTR;
+    tcell_put(row, col, ch, WP_DOS_BOX_ATTR);
 }
 
 static void box_text(int row, int col, const u8 *s, u32 len, int width)
@@ -139,13 +115,8 @@ static void box_text(int row, int col, const u8 *s, u32 len, int width)
 /* The box's rows, saved or put back: save when `save` is WP_TRUE. */
 static void box_rows(int top, int rows, wp_bool save)
 {
-    dos_dialog_video_ptr vmem = dialog_video_mem();
-    int n = rows * DOS_SCREEN_COLS * 2, i, base = top * DOS_SCREEN_COLS * 2;
-
-    for (i = 0; i < n; i++) {
-        if (save) g_box_save[i] = vmem[base + i];
-        else vmem[base + i] = g_box_save[i];
-    }
+    if (save) tcell_keep(1, top, rows);
+    else tcell_back(1, top, rows);
 }
 
 /* "(Enter=n)" for the caller's default option, which Enter picks: a
@@ -166,26 +137,18 @@ static u32 choice_in_box(const u8 *title, u32 title_len, const u8 * const *label
     u32 i;
     u8 key;
     u8 digit[3];
-    union REGS regs;
-    unsigned short cursor_shape;
 
     for (i = 0; i < count; i++) {
         if ((int)lens[i] + 3 > inner) inner = (int)lens[i] + 3;
     }
-    if (inner > DOS_SCREEN_COLS - 6) inner = DOS_SCREEN_COLS - 6;
-    top = (DOS_SCREEN_ROWS - rows) / 2;
-    left = (DOS_SCREEN_COLS - (inner + 4)) / 2;
+    if (inner > tcell_cols() - 6) inner = tcell_cols() - 6;
+    top = (tcell_rows() - rows) / 2;
+    left = (tcell_cols() - (inner + 4)) / 2;
     box_rows(top, rows, WP_TRUE);
 
     /* The text cursor off while the box is up (it showed through, at the
        caret's place in the document underneath), its shape kept. */
-    regs.h.ah = 0x03;
-    regs.h.bh = 0;
-    int86(0x10, &regs, &regs);
-    cursor_shape = regs.w.cx;
-    regs.h.ah = 0x01;
-    regs.w.cx = 0x2000;
-    int86(0x10, &regs, &regs);
+    tcell_cursor_show(WP_FALSE);
 
     box_put(top, left, 0xC9);                               /* top frame */
     for (c = 1; c < inner + 3; c++) box_put(top, left + c, 0xCD);
@@ -220,9 +183,7 @@ static u32 choice_in_box(const u8 *title, u32 title_len, const u8 * const *label
         if (key >= '1' && key <= '9' && (u32)(key - '1') < count) { *cancelled = WP_FALSE; break; }
     }
     box_rows(top, rows, WP_FALSE);
-    regs.h.ah = 0x01;
-    regs.w.cx = cursor_shape;
-    int86(0x10, &regs, &regs);
+    tcell_cursor_show(WP_TRUE);
     return *cancelled ? 0 : (u32)(key - '1');
 }
 
@@ -256,7 +217,7 @@ wp_status plat_dialog_choice(plat_window *parent,
     col = (int)title_len + 2;
     for (i = 0; i < option_count; i++) col += 2 + (int)option_label_lens[i] + 1;
     if (default_index < option_count) col += ENTER_HINT_LEN;
-    if (col > DOS_SCREEN_COLS) {
+    if (col > tcell_cols()) {
         wp_bool cancelled = WP_TRUE;
         u32 idx = choice_in_box(title_utf8, title_len, option_labels_utf8, option_label_lens,
                                 option_count, default_index, &cancelled);
@@ -271,14 +232,9 @@ wp_status plat_dialog_choice(plat_window *parent,
     dialog_print(0, title_utf8, title_len);
     col = (int)title_len + 2;
 
-    for (i = 0; i < option_count && col < DOS_SCREEN_COLS - 4; i++) {
-        dos_dialog_video_ptr vmem = dialog_video_mem();
-        int offset = (WP_DOS_DIALOG_ROW * DOS_SCREEN_COLS + col) * 2;
-
-        vmem[offset] = (u8)('1' + i);
-        vmem[offset + 1] = WP_DOS_DIALOG_ATTR;
-        vmem[offset + 2] = (u8)')';
-        vmem[offset + 3] = WP_DOS_DIALOG_ATTR;
+    for (i = 0; i < option_count && col < tcell_cols() - 4; i++) {
+        tcell_put(WP_DOS_DIALOG_ROW, col, (u8)('1' + i), WP_DOS_DIALOG_ATTR);
+        tcell_put(WP_DOS_DIALOG_ROW, col + 1, (u8)')', WP_DOS_DIALOG_ATTR);
         col += 2;
         dialog_print(col, option_labels_utf8[i], option_label_lens[i]);
         col += (int)option_label_lens[i] + 1;
@@ -326,49 +282,34 @@ wp_status plat_dialog_choice(plat_window *parent,
 #define FORM_INNER   (FORM_LABEL_W + FORM_SLOT_W)
 #define FORM_ATTR_ON 0x1F
 
-/* Far, like g_box_save: DGROUP has no room for the copies. */
-static char __far g_form_text[PLAT_FORM_MAX_FIELDS][PLAT_FORM_TEXT_MAX + 1];
+/* Far on DOS: its near data group has no room for the copies. */
+static char TCELL_FAR g_form_text[PLAT_FORM_MAX_FIELDS][PLAT_FORM_TEXT_MAX + 1];
 static u32  g_form_index[PLAT_FORM_MAX_FIELDS];
 
-static u32 far_len(const char __far *s)
+static u32 far_len(const char TCELL_FAR *s)
 {
     u32 n = 0;
     while (s[n] != '\0') n++;
     return n;
 }
 
-/* A key with its scan code, for the arrows (AL 0 or 0xE0). */
+/* A key with its scan code, for the arrows (character 0 or 0xE0). */
 static void form_read_key(u8 *ascii, u8 *scan)
 {
-    union REGS regs;
-
-    regs.h.ah = 0x00;
-    int86(0x16, &regs, &regs);
-    *ascii = regs.h.al;
-    *scan = regs.h.ah;
+    do {
+        tcell_key(ascii, scan);
+    } while (*ascii == 0 && *scan == TCELL_SCAN_RESIZE);
 }
 
 static void form_put(int row, int col, u8 ch, u8 attr)
 {
-    dos_dialog_video_ptr vmem = dialog_video_mem();
-    int offset = (row * DOS_SCREEN_COLS + col) * 2;
-
-    vmem[offset] = ch;
-    vmem[offset + 1] = dos_attr(attr);
+    tcell_put(row, col, ch, attr);
 }
 
 static void form_cursor(int row, int col, wp_bool show)
 {
-    union REGS regs;
-
-    regs.h.ah = 0x02;
-    regs.h.bh = 0;
-    regs.h.dh = (unsigned char)row;
-    regs.h.dl = (unsigned char)col;
-    int86(0x10, &regs, &regs);
-    regs.h.ah = 0x01;
-    regs.w.cx = show ? 0x0607 : 0x2000;
-    int86(0x10, &regs, &regs);
+    tcell_cursor(row, col);
+    tcell_cursor_show(show);
 }
 
 static void form_draw_field(const plat_form_field *f, u32 i, int row, int left, wp_bool on)
@@ -404,8 +345,6 @@ wp_status plat_dialog_form(plat_window *parent,
     int rows = (int)count + 4, top, left, r, c;
     u32 i, cur = 0, cap;
     u8 ascii, scan;
-    union REGS regs;
-    unsigned short cursor_shape;
     wp_bool cancelled = WP_FALSE;
 
     WP_UNUSED(parent);
@@ -421,13 +360,9 @@ wp_status plat_dialog_form(plat_window *parent,
         }
     }
 
-    top = (DOS_SCREEN_ROWS - rows) / 2;
-    left = (DOS_SCREEN_COLS - (FORM_INNER + 4)) / 2;
+    top = (tcell_rows() - rows) / 2;
+    left = (tcell_cols() - (FORM_INNER + 4)) / 2;
     box_rows(top, rows, WP_TRUE);
-    regs.h.ah = 0x03;
-    regs.h.bh = 0;
-    int86(0x10, &regs, &regs);
-    cursor_shape = regs.w.cx;
 
     box_put(top, left, 0xC9);
     for (c = 1; c < FORM_INNER + 3; c++) box_put(top, left + c, 0xCD);
@@ -485,9 +420,7 @@ wp_status plat_dialog_form(plat_window *parent,
     }
 
     box_rows(top, rows, WP_FALSE);
-    regs.h.ah = 0x01;
-    regs.w.cx = cursor_shape;
-    int86(0x10, &regs, &regs);
+    tcell_cursor_show(WP_TRUE);
     if (!cancelled) {
         for (i = 0; i < count; i++) {
             if (fields[i].kind == PLAT_FORM_CHOICE) {

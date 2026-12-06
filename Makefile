@@ -68,7 +68,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-mac check-dos check-unix check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-mac check-dos check-unix check-x11 check-motif check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -167,6 +167,28 @@ check-unix:
 	done
 	@echo "check-unix: Unix terminal backend (with backends/textcell)"
 
+# The X11 backend (drawing and core-font metrics on Xlib, X11R4's API:
+# Atari System V, AMIX, any later server), strict C89 against the seam's
+# headers and Xlib's alone. RetroWP's Motif shell is its application.
+check-x11:
+	@mkdir -p $(BUILD)/x11
+	@for f in backends/x11/*.c; do \
+		$(CC) -std=c89 -pedantic -Wall -Wextra -Werror -O2 -Iinclude -Ibackends/x11 \
+			-c $$f -o $(BUILD)/x11/`basename $$f .c`.o || exit 1; \
+	done
+	@echo "check-x11: X11 (Xlib) backend"
+
+# The Motif backend (the seam's dialogs and the clipboard), with the X11
+# one, against whatever Motif this machine has: written to Motif 1.1's
+# API, which Atari System V ships, and still compiled by 2.x.
+check-motif: check-x11
+	@mkdir -p $(BUILD)/motif
+	@for f in backends/motif/*.c; do \
+		$(CC) -std=c89 -pedantic -Wall -Wextra -Werror -O2 -Iinclude -Ibackends/x11 \
+			-Ibackends/motif -c $$f -o $(BUILD)/motif/`basename $$f .c`.o || exit 1; \
+	done
+	@echo "check-motif: Motif backend"
+
 # No IIGS backend yet: this gates the portable half under ORCA/C (16-bit
 # int, 32-bit pointers) so backends/iigs/ is gated from its first file.
 # tools/iigs/orca_check.sh says why it stages flat and runs a control.
@@ -182,6 +204,8 @@ check-all: check
 	@test -x $(MACCC) && $(MAKE) check-mac || echo "-- no Mac toolchain, skipped"
 	@test -x $(DOSCC) && $(MAKE) check-dos || echo "-- no DOS toolchain, skipped"
 	@echo '#include <curses.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-unix || echo "-- no curses, skipped"
+	@echo '#include <X11/Xlib.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-x11 || echo "-- no Xlib headers, skipped"
+	@echo '#include <Xm/Xm.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-motif || echo "-- no Motif headers, skipped"
 	@test -x $(IIX) && $(MAKE) check-iigs || echo "-- no ORCA/C (Golden Gate iix), skipped"
 
 clean:

@@ -27,6 +27,10 @@ writing the same five backends again.
     backends/unix/       a Unix terminal through curses (AMIX, Atari System V)
     backends/textcell/   what DOS and Unix share: the cell metrics, the
                          dialogs, and tcell.h, the text-cell screen each gives
+    backends/x11/        X11 through Xlib: drawing and core-font metrics,
+                         X11R4's API (Atari System V, AMIX, any later X)
+    backends/motif/      what a Motif program adds to backends/x11: the
+                         dialogs and the clipboard, Motif 1.1's API
     backends/qt/         Qt5 + QPainter (Linux, Windows, macOS)
     backends/win32/      Win32 GDI
 
@@ -52,6 +56,8 @@ makes it shareable.
     make check-mac      Retro68's m68k-apple-macos-gcc
     make check-dos      Open Watcom wcc
     make check-unix     this machine's cc and curses
+    make check-x11      this machine's cc and Xlib
+    make check-motif    this machine's cc and Motif (with check-x11)
     make check-qt       Qt5 via pkg-config
     make check-iigs     ORCA/C via Golden Gate (portable half, so far)
     make check-all      every toolchain that is installed

@@ -21,10 +21,14 @@ writing the same five backends again.
     backends/host/       stub + POSIX, for building and testing off-target
     backends/atari/      GEM / VDI / TOS -- and, through gem4xe, the Atari
                          8-bit: the *_gem4xe.c files (see below)
-    backends/amiga/      AmigaOS
+    backends/amiga/      AmigaOS: graphics.library drawing, diskfont metrics,
+                         serial and bsdsocket -- under any toolkit (see
+                         "Toolkits" below)
     backends/mac/        Mac Classic Toolbox
     backends/dos/        DOS text mode (Open Watcom)
-    backends/unix/       a Unix terminal through curses (AMIX, Atari System V)
+    backends/unix/       Unix (AMIX, Atari System V): files, the timer and the
+                         transport for any program, and a terminal through
+                         curses; a window program adds backends/x11 and motif
     backends/textcell/   what DOS and Unix share: the cell metrics, the
                          dialogs, and tcell.h, the text-cell screen each gives
     backends/x11/        X11 through Xlib: drawing and core-font metrics,
@@ -34,8 +38,34 @@ writing the same five backends again.
     backends/qt/         Qt5 + QPainter (Linux, Windows, macOS)
     backends/win32/      Win32 GDI
 
-~6,600 lines. C89, big-endian-canonical on disk and wire, no dynamic
+About 19,500 lines. C89, big-endian-canonical on disk and wire, no dynamic
 dependencies beyond an allocator wrapper the backend itself provides.
+
+## Toolkits
+
+A backend draws, measures and talks to the machine; the window, its menus
+and often its dialogs belong to a toolkit, and where a machine has more
+than one, which to use is the application's choice.
+
+| Machine | Backend | Toolkit RetroWP uses | Others the backend would serve |
+|---|---|---|---|
+| Atari ST, TT, Falcon | `atari` | GEM (AES and VDI), dialogs in the backend | -- |
+| Atari 8-bit | `atari` + `*_gem4xe.c` | gem4xe's GEM | -- |
+| Amiga | `amiga` | **MUI** (3.8 and later), in RetroWP's shell, which also gives `plat_dialog_*` | **Intuition and GadTools**, plain Workbench, no extras (2.04 and later); **ReAction**, which ships with AmigaOS 3.5, 3.9, 3.2 and OS4 |
+| Mac Classic | `mac` | the Toolbox, dialogs in the backend | -- |
+| DOS | `dos` + `textcell` | its own text screen, dialogs in `textcell` | -- |
+| AMIX, Atari System V, terminal | `unix` + `textcell` | curses, dialogs in `textcell` | -- |
+| AMIX, Atari System V, any X | `unix` + `x11` + `motif` | **Motif**, its 1.1 API: Atari System V's own 1.1; amigaux's 2.3.8 on AMIX (and on ASV through apkg); Open Motif 2.3.8 on Linux | `x11` alone under **Athena** (Xaw) or **Open Look** (OLIT), which AMIX 2.1 as Commodore shipped it has instead of Motif |
+| Linux, Windows, macOS | `qt`, `win32` | none: RetroWP has no shell for these (on Linux it runs as the Motif or terminal version) | Qt; Win32 GDI |
+
+**The Amiga backend has no dialogs.** RetroWP's are MUI requesters in its
+own shell, so another program on the Amiga gives `plat_dialog_*` itself,
+or one of these would: `backends/reaction` for 3.2 and OS4, or a GadTools
+one for any Workbench. Nothing in `backends/amiga` needs MUI: drawing goes
+to the `RastPort` the application hands it, whichever toolkit made the
+window. Likewise `backends/x11` needs no Motif; `backends/motif` adds only
+the dialogs and the clipboard. Neither the ReAction nor the GadTools
+dialogs, nor an Athena or Open Look set, is written yet.
 
 ## What belongs here, and what does not
 

@@ -269,6 +269,42 @@ wp_bool rp_glyphrun_needed(const u8 *utf8, u32 len)
 
 #define GR_WIDE_MAX 40      /* wide characters drawn in one go: a line's worth */
 
+/* A wide character fills its line's cell, whatever the face's
+   capitals: sized by the capitals, the Mac's Geneva took the 8-row
+   drawings and its Kanji were drawn half height on square pixels.
+   On tall pixels it is its rows in pairs at the cell's scale: drawn
+   16 rows high on the Amiga's 640x256 it stood twice as tall as wide
+   and ran into the lines either side. */
+static void wide_geometry(const rp_glyphrun_face *face, rp_gk_geom *wgm)
+{
+    if (face->tall_px) set_geometry(WP_FALSE, (face->cellh + 8) / 16, wgm);
+    else rp_gk_screen_geometry(face->cellh, wgm);
+}
+
+void rp_glyphrun_wide_extent(const rp_glyphrun_face *face, i32 *above, i32 *below)
+{
+    rp_gk_geom wgm;
+    i32 base, dh;
+
+    wide_geometry(face, &wgm);
+    /* As rp_wide_draw places it: the 8-row form a source row lower. */
+    base = wgm.big ? wgm.base : wgm.base - wgm.px;
+    dh = wgm.big ? wgm.dh : 8 * wgm.px;
+    *above = base - face->glyph_dy;
+    *below = dh - base + face->glyph_dy;
+}
+
+/* The lowest source row glyph gi inks, or -1 for none. */
+static i32 ink_bottom(const rp_gk_geom *gm, u8 gi)
+{
+    const u8 *src = gm->big ? rp_gk_rows16[gi] : rp_gk_rows8[gi];
+    i32 i;
+
+    for (i = gm->rows - 1; i >= 0; i--)
+        if (src[i] != 0) return i;
+    return -1;
+}
+
 i32 rp_glyphrun_text(plat_gc *gc, const rp_glyphrun_face *face, i32 x, i32 y,
                      const u8 *utf8, u32 len, u8 r, u8 g, u8 b)
 {
@@ -284,14 +320,7 @@ i32 rp_glyphrun_text(plat_gc *gc, const rp_glyphrun_face *face, i32 x, i32 y,
 
     if (face->cap > 0) rp_gk_cap_geometry(face->cap, &gm);
     else rp_gk_screen_geometry(face->cellh, &gm);
-    /* A wide character fills its line's cell, whatever the face's
-       capitals: sized by the capitals, the Mac's Geneva took the 8-row
-       drawings and its Kanji were drawn half height on square pixels.
-       On tall pixels it is its rows in pairs at the cell's scale: drawn
-       16 rows high on the Amiga's 640x256 it stood twice as tall as wide
-       and ran into the lines either side. */
-    if (face->tall_px) set_geometry(WP_FALSE, (face->cellh + 8) / 16, &wgm);
-    else rp_gk_screen_geometry(face->cellh, &wgm);
+    wide_geometry(face, &wgm);
     gy = y + face->glyph_dy;
     gm.thin = face->thin;
     gm.prop = face->prop;
@@ -358,8 +387,17 @@ i32 rp_glyphrun_text(plat_gc *gc, const rp_glyphrun_face *face, i32 x, i32 y,
             }
             if (e->over != 0 && draw) {
                 i32 ox = cx + (w - gm.w8) / 2;
-                rp_gk_draw(gc, (u8)(e->over - 1), &gm, italic, ox, gy, r, g, b);
-                if (bold) rp_gk_draw(gc, (u8)(e->over - 1), &gm, italic, ox + gm.bold, gy, r, g, b);
+                i32 oy = gy;
+                if (e->glyph == 0 && face->ink_above != NULL) {
+                    /* Over the face's own letter: a source pixel clear
+                       of its ink, wherever retroplat's letter would end. */
+                    i32 a = face->ink_above(face->ctx, face_byte(face, e->base, NULL));
+                    i32 m = ink_bottom(&gm, (u8)(e->over - 1));
+                    if (a > 0 && m >= 0)
+                        oy = (y - a - 1 - gm.px) + gm.base - (m + 1) * gm.px + 1;
+                }
+                rp_gk_draw(gc, (u8)(e->over - 1), &gm, italic, ox, oy, r, g, b);
+                if (bold) rp_gk_draw(gc, (u8)(e->over - 1), &gm, italic, ox + gm.bold, oy, r, g, b);
             }
             x = cx + w;
         }

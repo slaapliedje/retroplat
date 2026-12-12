@@ -129,6 +129,50 @@ static u8 x11_gr_native(void *ctx, u32 cp)
     return (cp >= 0x20 && cp <= 0xFF && cp != 0x7F && !(cp >= 0x80 && cp < 0xA0)) ? (u8)cp : 0;
 }
 
+/* How high the font's byte inks: its own drawing's ascent, not the
+   font's, which is its tallest letter's (and an accent's room). */
+static i32 x11_gr_ink_above(void *ctx, u8 byte)
+{
+    x11_gr_ctx *c = (x11_gr_ctx *)ctx;
+    char one = (char)byte;
+    int dir, asc, desc;
+    XCharStruct ov;
+
+    XTextExtents(c->xf->fs, &one, 1, &dir, &asc, &desc, &ov);
+    return (i32)ov.ascent;
+}
+
+static void x11_face(const x11_font *xf, x11_gr_ctx *c, rp_glyphrun_face *face)
+{
+    face->text = x11_gr_text;
+    face->native = x11_gr_native;
+    face->ink_above = x11_gr_ink_above;
+    face->ctx = c;
+    face->cellh = (i32)xf->fs->ascent + (i32)xf->fs->descent;
+    /* An X face has room above its capitals, as a Mac one has: sized by
+       them, not the cell. A capital is about three quarters of the ascent. */
+    face->cap = ((i32)xf->fs->ascent * 3 + 2) / 4;
+    /* A character's ink is its ascent's rows ABOVE the pen's row, as
+       QuickDraw's is: on it (0), retroplat's letters stood a pixel
+       below the font's own (T28.4, measured). */
+    face->glyph_dy = -1;
+    face->thin = WP_TRUE;        /* Adobe's and Bitstream's bitmap faces have hairline strokes */
+    face->prop = xf->prop;
+    face->tall_px = WP_FALSE;    /* square pixels */
+    face->style = (u32)(xf->style & (PLAT_STYLE_BOLD | PLAT_STYLE_ITALIC | PLAT_STYLE_UNDERLINE));
+}
+
+void x11_wide_extent(const x11_font *xf, i32 *above, i32 *below)
+{
+    rp_glyphrun_face face;
+    x11_gr_ctx c;
+
+    c.gc = NULL;
+    c.xf = xf;
+    x11_face(xf, &c, &face);
+    rp_glyphrun_wide_extent(&face, above, below);
+}
+
 i32 x11_glyphrun(plat_gc *gc, const x11_font *xf, i32 x, i32 y,
                  const u8 *utf8, u32 len, u8 r, u8 g, u8 b)
 {
@@ -137,18 +181,7 @@ i32 x11_glyphrun(plat_gc *gc, const x11_font *xf, i32 x, i32 y,
 
     c.gc = (x11_gc *)gc;
     c.xf = xf;
-    face.text = x11_gr_text;
-    face.native = x11_gr_native;
-    face.ctx = &c;
-    face.cellh = (i32)xf->fs->ascent + (i32)xf->fs->descent;
-    /* An X face has room above its capitals, as a Mac one has: sized by
-       them, not the cell. A capital is about three quarters of the ascent. */
-    face.cap = ((i32)xf->fs->ascent * 3 + 2) / 4;
-    face.glyph_dy = 0;          /* XDrawString inks the pen's row: the baseline is on it */
-    face.thin = WP_TRUE;        /* Adobe's and Bitstream's bitmap faces have hairline strokes */
-    face.prop = xf->prop;
-    face.tall_px = WP_FALSE;    /* square pixels */
-    face.style = (u32)(xf->style & (PLAT_STYLE_BOLD | PLAT_STYLE_ITALIC | PLAT_STYLE_UNDERLINE));
+    x11_face(xf, &c, &face);
     return rp_glyphrun_text(gc, &face, x, y, utf8, len, r, g, b);
 }
 

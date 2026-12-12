@@ -166,6 +166,14 @@ typedef struct {
     i32 ascent;   /* twips */
     i32 descent;  /* twips */
     i32 leading;  /* twips */
+    /* How far a wide character (wideglyph.h) drawn in this font reaches
+       above the baseline and below it, in twips, where that is further
+       than ascent or descent -- a 16-row Kanji in a 13-pixel X font --
+       and 0 where it fits. A line holding one is made that tall. A
+       backend whose wide characters always fit may leave them alone:
+       the caller zeroes the struct first. */
+    i32 wide_ascent;
+    i32 wide_descent;
 } plat_font_metrics;
 
 wp_status plat_font_open(const u8 *utf8_font_name, u32 name_len,

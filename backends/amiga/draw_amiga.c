@@ -231,6 +231,7 @@ i32 amiga_glyphrun(plat_gc *gc, struct RastPort *rp, struct TextFont *tf, i32 x,
     }
     face.glyph_dy = 0;       /* Text() inks the pen's row: the baseline is on it */
     face.tall_px = amiga_pixels_tall();
+    face.ink_above = NULL;   /* marks placed by retroplat's own letters' height */
     face.thin = (wp_bool)(face.cap != 0);   /* a disk face's strokes are hairlines; topaz's are not */
     face.prop = (wp_bool)((tf->tf_Flags & FPF_PROPORTIONAL) != 0);
     face.style = 0;

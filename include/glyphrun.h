@@ -121,6 +121,12 @@ typedef struct {
                         (an Amiga's 640x256): a wide character is then its
                         rows in pairs, 16 columns by 8, to look square */
     u32 style;       /* PLAT_STYLE_* */
+    /* How many pixels the face's byte inks above the baseline, or NULL
+       (or 0) when not known. With it, a mark over one of the face's own
+       letters (Cyrillic Yo's diaeresis over its E) sits just above that
+       letter's ink: placed by retroplat's own letters' height instead,
+       it fell inside a capital taller than they are, and vanished. */
+    i32 (*ink_above)(void *ctx, u8 byte);
 } rp_glyphrun_face;
 
 /* Whether utf8 has a character rp_glyphrun_text draws with a glyph. */
@@ -131,5 +137,10 @@ wp_bool rp_glyphrun_needed(const u8 *utf8, u32 len);
    the face's '?'. */
 i32 rp_glyphrun_text(plat_gc *gc, const rp_glyphrun_face *face, i32 x, i32 y,
                      const u8 *utf8, u32 len, u8 r, u8 g, u8 b);
+
+/* How far a wide character rp_glyphrun_text draws in face reaches above
+   its baseline and below it, in pixels: what plat_font_metrics'
+   wide_ascent and wide_descent are made of. */
+void rp_glyphrun_wide_extent(const rp_glyphrun_face *face, i32 *above, i32 *below);
 
 #endif /* RP_GLYPHRUN_H */

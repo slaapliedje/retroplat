@@ -68,4 +68,8 @@ unsigned long x11_pixel(x11_gc *g, u8 r, u8 g_, u8 b);
 i32 x11_glyphrun(plat_gc *gc, const x11_font *xf, i32 x, i32 y,
                  const u8 *utf8, u32 len, u8 r, u8 g, u8 b);
 
+/* How far x11_glyphrun's wide characters reach above xf's baseline and
+   below it, in pixels (glyphrun.h's rp_glyphrun_wide_extent). */
+void x11_wide_extent(const x11_font *xf, i32 *above, i32 *below);
+
 #endif /* RP_X11_INTERNAL_H */

@@ -245,6 +245,14 @@ wp_status plat_font_metrics_get(plat_font *f, plat_font_metrics *out)
     out->ascent  = x11_px_to_twips((i32)xf->fs->ascent);
     out->descent = x11_px_to_twips((i32)xf->fs->descent);
     out->leading = 0;   /* folded into ascent and descent, as X gives them */
+    {
+        /* A Kanji is 16 rows from a 12-pixel cell up: taller than a
+           13-pixel font's, it ran into the line above (T28.4). */
+        i32 above, below;
+        x11_wide_extent(xf, &above, &below);
+        out->wide_ascent = above > (i32)xf->fs->ascent ? x11_px_to_twips(above) : 0;
+        out->wide_descent = below > (i32)xf->fs->descent ? x11_px_to_twips(below) : 0;
+    }
     return WP_OK;
 }
 

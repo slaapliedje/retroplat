@@ -68,7 +68,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-mac check-dos check-unix check-x11 check-motif check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-x11 check-motif check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -130,6 +130,16 @@ check-reaction:
 			-c $$f -o $(BUILD)/reaction/`basename $$f .c`.o || exit 1; \
 	done
 	@echo "check-reaction: ReAction dialogs"
+
+# Plain Intuition and GadTools dialogs (backends/gadtools), for an
+# application on any Workbench from 2.04: no classes, no MUI. -Werror too.
+check-gadtools:
+	@mkdir -p $(BUILD)/gadtools
+	@for f in backends/gadtools/*.c; do \
+		$(AMIGACC) $(CFLAGS_AMIGA) -Werror -Iinclude -Ibackends/amiga -Ibackends/gadtools \
+			-c $$f -o $(BUILD)/gadtools/`basename $$f .c`.o || exit 1; \
+	done
+	@echo "check-gadtools: Intuition and GadTools dialogs"
 
 # The Qt backend: Cairo's job done by QPainter, Pango's by QFontMetrics.
 # The first backend in this library for a machine that is still made, the
@@ -212,6 +222,7 @@ check-all: check
 	@test -x $(G4XCC) && test -f $(GEM4XE_SDK)/include/gem.h && $(MAKE) check-gem4xe || echo "-- no Calypsi or gem4xe kit, skipped"
 	@test -x $(AMIGACC) && $(MAKE) check-amiga || echo "-- no Amiga toolchain, skipped"
 	@test -x $(AMIGACC) && $(MAKE) check-reaction || echo "-- no Amiga toolchain, skipped"
+	@test -x $(AMIGACC) && $(MAKE) check-gadtools || echo "-- no Amiga toolchain, skipped"
 	@pkg-config --exists $(QTPKG) && $(MAKE) check-qt || echo "-- no Qt5, skipped"
 	@test -x $(MACCC) && $(MAKE) check-mac || echo "-- no Mac toolchain, skipped"
 	@test -x $(DOSCC) && $(MAKE) check-dos || echo "-- no DOS toolchain, skipped"

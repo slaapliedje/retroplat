@@ -24,6 +24,10 @@ writing the same five backends again.
     backends/amiga/      AmigaOS: graphics.library drawing, diskfont metrics,
                          serial and bsdsocket -- under any toolkit (see
                          "Toolkits" below)
+    backends/reaction/   what a ReAction program adds to backends/amiga: the
+                         dialogs, by requester.class and window.class (3.5+)
+    backends/gadtools/   what a plain Intuition program adds to backends/amiga:
+                         the dialogs, by EasyRequest and GadTools (2.04+)
     backends/mac/        Mac Classic Toolbox
     backends/dos/        DOS text mode (Open Watcom)
     backends/unix/       Unix (AMIX, Atari System V): files, the timer and the
@@ -38,7 +42,7 @@ writing the same five backends again.
     backends/qt/         Qt5 + QPainter (Linux, Windows, macOS)
     backends/win32/      Win32 GDI
 
-About 19,500 lines. C89, big-endian-canonical on disk and wire, no dynamic
+About 20,500 lines. C89, big-endian-canonical on disk and wire, no dynamic
 dependencies beyond an allocator wrapper the backend itself provides.
 
 ## Toolkits
@@ -51,21 +55,36 @@ than one, which to use is the application's choice.
 |---|---|---|---|
 | Atari ST, TT, Falcon | `atari` | GEM (AES and VDI), dialogs in the backend | -- |
 | Atari 8-bit | `atari` + `*_gem4xe.c` | gem4xe's GEM | -- |
-| Amiga | `amiga` (+ `reaction`) | **MUI** (3.8 and later), in RetroWP's shell, which also gives `plat_dialog_*`; **ReAction** dialogs in `backends/reaction` | **Intuition and GadTools**, plain Workbench, no extras (2.04 and later); **ReAction**, which ships with AmigaOS 3.5, 3.9, 3.2 and OS4 |
+| Amiga | `amiga` (+ `reaction` or `gadtools`) | three builds, chosen when RetroWP is built: **MUI** (3.8 and later), its dialogs in RetroWP's shell; **ReAction** (AmigaOS 3.5, 3.9, 3.1.4, 3.2), dialogs in `backends/reaction`; **Intuition and GadTools**, any Workbench from 2.04 with nothing added, dialogs in `backends/gadtools` | OS4's ReAction (PowerPC, its own compiler) |
 | Mac Classic | `mac` | the Toolbox, dialogs in the backend | -- |
 | DOS | `dos` + `textcell` | its own text screen, dialogs in `textcell` | -- |
 | AMIX, Atari System V, terminal | `unix` + `textcell` | curses, dialogs in `textcell` | -- |
 | AMIX, Atari System V, any X | `unix` + `x11` + `motif` | **Motif**, its 1.1 API: Atari System V's own 1.1; amigaux's 2.3.8 on AMIX (and on ASV through apkg); Open Motif 2.3.8 on Linux | `x11` alone under **Athena** (Xaw) or **Open Look** (OLIT), which AMIX 2.1 as Commodore shipped it has instead of Motif |
 | Linux, Windows, macOS | `qt`, `win32` | none: RetroWP has no shell for these (on Linux it runs as the Motif or terminal version) | Qt; Win32 GDI |
 
-**The Amiga backend has no dialogs.** RetroWP's MUI build has its own, MUI
-requesters in its shell. A program under ReAction (AmigaOS 3.5 and later)
-adds `backends/reaction`: `plat_dialog_message` and `plat_dialog_choice` as
-requester.class requesters, `plat_dialog_form` as a window.class window of
-string and chooser gadgets, with the application's window blocked under
-each. It opens the classes itself (`reaction_open`, in
-`reaction_internal.h`) and falls back to EasyRequest where requester.class
-is missing. A GadTools set, for any Workbench, is not written yet.
+**The Amiga backend has no dialogs; a toolkit set adds them.** Pick the one
+your program's window is made with, and link it beside `backends/amiga`:
+
+- **`backends/reaction`**, for a program under ReAction (AmigaOS 3.5 and
+  later): `plat_dialog_message` and `plat_dialog_choice` as requester.class
+  requesters, `plat_dialog_form` as a window.class window of string and
+  chooser gadgets. It opens the classes itself (`reaction_open`, in
+  `reaction_internal.h`), each reached by its `*_GetClass()` because 3.2
+  does not make every class's name public, and falls back to EasyRequest
+  where requester.class is missing.
+- **`backends/gadtools`**, for a program on plain Intuition, which runs on
+  any Workbench from 2.04 with nothing installed: the questions as
+  EasyRequests, `plat_dialog_form` as a GadTools window laid out in the
+  screen's font (`gadtools_open`, in `gadtools_internal.h`). Escape in a
+  text field cancels, by a string edit hook, as it does under ReAction.
+
+Either blocks the application's window under each dialog (an empty
+Intuition requester, and the busy pointer from Intuition V39), and takes
+the window and the program's name from `reaction_set_window` or
+`gadtools_set_window`. A MUI program gives its own (RetroWP's MUI build
+does, in its shell). The rules all three keep: a requester's text is
+shown as it is, never read as a format; and gadgets number 1, 2, ... from
+the left with 0 for the rightmost, as EasyRequest does.
 Nothing in `backends/amiga` needs a toolkit: drawing goes to the `RastPort`
 the application hands it, whichever made the window. Likewise
 `backends/x11` needs no Motif; `backends/motif` adds only the dialogs and
@@ -88,6 +107,7 @@ makes it shareable.
     make check-gem4xe   Calypsi cc65816 + gem4xe's kit (Atari 8-bit)
     make check-amiga    m68k-amigaos-gcc
     make check-reaction m68k-amigaos-gcc and the NDK 3.2 headers (ReAction dialogs)
+    make check-gadtools m68k-amigaos-gcc (Intuition and GadTools dialogs)
     make check-mac      Retro68's m68k-apple-macos-gcc
     make check-dos      Open Watcom wcc
     make check-unix     this machine's cc and curses

@@ -21,6 +21,11 @@
 #include <proto/intuition.h>
 #include <proto/chooser.h>
 #include <proto/layout.h>
+#include <proto/window.h>
+#include <proto/button.h>
+#include <proto/string.h>
+#include <proto/label.h>
+#include <proto/requester.h>
 
 #include "platform.h"
 #include "reaction_internal.h"
@@ -29,7 +34,9 @@
    requester.class requester -- an EasyRequest by another name, which is
    what an Amiga program asks a question with. A form is a window.class
    window: a layout.gadget column of label.image labels beside
-   string.gadget and chooser.gadget fields, then OK and Cancel. The
+   string.gadget and chooser.gadget fields, then OK and Cancel. Each
+   class is reached by its *_GetClass(), not its name: not every
+   ReAction class makes its name public (3.2's do not all). The
    application's window is blocked under each (an empty Intuition
    Requester, and the busy pointer from Intuition V39), as MUI puts its
    window to sleep, so nothing typed lands in the document behind. */
@@ -178,7 +185,7 @@ LONG reaction_request(const char *title, const char *gadgets, const char *body)
            REQ_VarArgs, so the text goes in as the argument to a "%s" and
            a '%' in it is shown. Before V47 there is no REQ_VarArgs. */
         if (RequesterBase->lib_Version >= 47) {
-            req = NewObject(NULL, (CONST_STRPTR)"requester.class",
+            req = NewObject(REQUESTER_GetClass(), NULL,
                             REQ_Type, REQTYPE_INFO,
                             REQ_TitleText, (ULONG)title,
                             REQ_BodyText, (ULONG)"%s",
@@ -186,7 +193,7 @@ LONG reaction_request(const char *title, const char *gadgets, const char *body)
                             REQ_GadgetText, (ULONG)gadgets,
                             TAG_DONE);
         } else {
-            req = NewObject(NULL, (CONST_STRPTR)"requester.class",
+            req = NewObject(REQUESTER_GetClass(), NULL,
                             REQ_Type, REQTYPE_INFO,
                             REQ_TitleText, (ULONG)title,
                             REQ_BodyText, (ULONG)body,
@@ -367,7 +374,7 @@ wp_status plat_dialog_form(plat_window *parent,
     }
 
     for (i = 0; i < count && st == WP_OK; i++) {
-        label[i] = NewObject(NULL, (CONST_STRPTR)"label.image",
+        label[i] = NewObject(LABEL_GetClass(), NULL,
                              LABEL_Text, (ULONG)(fields[i].label != NULL ? fields[i].label : ""),
                              TAG_DONE);
         if (fields[i].kind == PLAT_FORM_CHOICE) {
@@ -376,7 +383,7 @@ wp_status plat_dialog_form(plat_window *parent,
                 if (n == NULL) { st = WP_NOMEM; break; }
                 AddTail(&labels[i], n);
             }
-            gadget[i] = NewObject(NULL, (CONST_STRPTR)"chooser.gadget",
+            gadget[i] = NewObject(CHOOSER_GetClass(), NULL,
                                   GA_ID, (ULONG)(RA_ID_FIELD + i),
                                   GA_RelVerify, TRUE,
                                   CHOOSER_PopUp, TRUE,
@@ -384,7 +391,7 @@ wp_status plat_dialog_form(plat_window *parent,
                                   CHOOSER_Selected, (ULONG)(fields[i].index < fields[i].option_count ? fields[i].index : 0),
                                   TAG_DONE);
         } else {
-            gadget[i] = NewObject(NULL, (CONST_STRPTR)"string.gadget",
+            gadget[i] = NewObject(STRING_GetClass(), NULL,
                                   GA_ID, (ULONG)(RA_ID_FIELD + i),
                                   GA_RelVerify, TRUE,
                                   GA_TabCycle, TRUE,
@@ -395,12 +402,12 @@ wp_status plat_dialog_form(plat_window *parent,
         if (label[i] == NULL || gadget[i] == NULL) st = WP_NOMEM;
     }
     if (st == WP_OK) {
-        ok = NewObject(NULL, (CONST_STRPTR)"button.gadget",
+        ok = NewObject(BUTTON_GetClass(), NULL,
                        GA_ID, RA_ID_OK, GA_RelVerify, TRUE, GA_Text, (ULONG)"_OK", TAG_DONE);
-        cancel = NewObject(NULL, (CONST_STRPTR)"button.gadget",
+        cancel = NewObject(BUTTON_GetClass(), NULL,
                            GA_ID, RA_ID_CANCEL, GA_RelVerify, TRUE, GA_Text, (ULONG)"_Cancel", TAG_DONE);
         if (ok != NULL && cancel != NULL) {
-            buttons = NewObject(NULL, (CONST_STRPTR)"layout.gadget",
+            buttons = NewObject(LAYOUT_GetClass(), NULL,
                                 LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ,
                                 LAYOUT_EvenSize, TRUE,
                                 LAYOUT_AddChild, (ULONG)ok,
@@ -438,7 +445,7 @@ wp_status plat_dialog_form(plat_window *parent,
     tags[t].ti_Tag = LAYOUT_AddChild;      tags[t++].ti_Data = (ULONG)buttons;
     tags[t].ti_Tag = CHILD_WeightedHeight; tags[t++].ti_Data = 0;
     tags[t].ti_Tag = TAG_DONE;             tags[t].ti_Data = 0;
-    column = NewObjectA(NULL, (CONST_STRPTR)"layout.gadget", tags);
+    column = NewObjectA(LAYOUT_GetClass(), NULL, tags);
     if (column == NULL) {
         DisposeObject(buttons);
         for (i = 0; i < count; i++) {
@@ -449,7 +456,7 @@ wp_status plat_dialog_form(plat_window *parent,
         return WP_NOMEM;
     }
 
-    wobj = NewObject(NULL, (CONST_STRPTR)"window.class",
+    wobj = NewObject(WINDOW_GetClass(), NULL,
                      WA_Title, (ULONG)title,
                      WA_Activate, TRUE,
                      WA_DragBar, TRUE,

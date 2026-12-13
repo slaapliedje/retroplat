@@ -120,6 +120,17 @@ check-amiga:
 	done
 	@echo "check-amiga: AmigaOS backend"
 
+# ReAction's dialogs (backends/reaction), for an application under ReAction:
+# AmigaOS 3.5, 3.9, 3.1.4, 3.2 and OS4. Against the NDK 3.2 headers the
+# toolchain carries; held to -Werror, as no other Amiga file here is yet.
+check-reaction:
+	@mkdir -p $(BUILD)/reaction
+	@for f in backends/reaction/*.c; do \
+		$(AMIGACC) $(CFLAGS_AMIGA) -Werror -Iinclude -Ibackends/amiga -Ibackends/reaction \
+			-c $$f -o $(BUILD)/reaction/`basename $$f .c`.o || exit 1; \
+	done
+	@echo "check-reaction: ReAction dialogs"
+
 # The Qt backend: Cairo's job done by QPainter, Pango's by QFontMetrics.
 # The first backend in this library for a machine that is still made, the
 # only one in C++, and the only one that is a first-class target on Linux,
@@ -200,6 +211,7 @@ check-all: check
 	@command -v $(ATARICC) >/dev/null 2>&1 && $(MAKE) check-atari || echo "-- no Atari toolchain, skipped"
 	@test -x $(G4XCC) && test -f $(GEM4XE_SDK)/include/gem.h && $(MAKE) check-gem4xe || echo "-- no Calypsi or gem4xe kit, skipped"
 	@test -x $(AMIGACC) && $(MAKE) check-amiga || echo "-- no Amiga toolchain, skipped"
+	@test -x $(AMIGACC) && $(MAKE) check-reaction || echo "-- no Amiga toolchain, skipped"
 	@pkg-config --exists $(QTPKG) && $(MAKE) check-qt || echo "-- no Qt5, skipped"
 	@test -x $(MACCC) && $(MAKE) check-mac || echo "-- no Mac toolchain, skipped"
 	@test -x $(DOSCC) && $(MAKE) check-dos || echo "-- no DOS toolchain, skipped"

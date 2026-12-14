@@ -562,6 +562,10 @@ static short map_effects(u16 style_flags)
     if (style_flags & PLAT_STYLE_BOLD)      effects |= TXT_THICKENED;
     if (style_flags & PLAT_STYLE_ITALIC)    effects |= TXT_SKEWED;
     if (style_flags & PLAT_STYLE_UNDERLINE) effects |= TXT_UNDERLINED;
+#ifndef TXT_OUTLINED
+#define TXT_OUTLINED 0x0010   /* vst_effects bit 4 */
+#endif
+    if (style_flags & PLAT_STYLE_OUTLINE)   effects |= TXT_OUTLINED;
     /* PLAT_STYLE_STRIKE has no VDI text-effect equivalent, and the
        document model's own SUPER/SUB never reach this seam at all --
        neither is mapped; documented gap in docs/atari-platform.md. */

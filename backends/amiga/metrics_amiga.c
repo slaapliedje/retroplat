@@ -306,6 +306,7 @@ wp_status plat_font_open(const u8 *utf8_font_name, u32 name_len,
     }
     ta.ta_YSize = (UWORD)px;
     ta.ta_Style = (UBYTE)map_style(style_flags);
+    f->outline = (wp_bool)((style_flags & PLAT_STYLE_OUTLINE) != 0);
     ta.ta_Flags = 0;
 
     f->tf = NULL;
@@ -412,7 +413,10 @@ wp_status plat_measure_text(plat_font *f, const u8 *utf8, u32 len,
                                                               utf8, n, 0, 0, 0));
         return WP_OK;
     }
+    /* Outline letters each take a pixel more (TxSpacing), as drawn. */
+    g_metrics_rp.TxSpacing = af->outline ? 1 : 0;
     px_width = TextLength(&g_metrics_rp, (CONST_STRPTR)buf, (ULONG)out_len);
+    g_metrics_rp.TxSpacing = 0;
 
     *width_twips_out = amiga_px_to_twips_x((i32)px_width);
     return WP_OK;

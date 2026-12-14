@@ -145,6 +145,11 @@ void plat_sleep_ms(u32 ms);
 #define PLAT_STYLE_ITALIC    (1u << 1)
 #define PLAT_STYLE_UNDERLINE (1u << 2)
 #define PLAT_STYLE_STRIKE    (1u << 3)
+/* Hollow letters: GEM's outlined effect, QuickDraw's outline; drawn as
+   an outline by a backend whose machine has none (Amiga, X11), and a
+   text-cell backend ignores it. Bit 6, after the application's own
+   SUPER/SUB at 4 and 5, so the two definitions still share values. */
+#define PLAT_STYLE_OUTLINE   (1u << 6)
 
 /* A typeface's generic family, in bits 8..10 of the same style_flags:
    what a backend that does not have the NAMED face falls back on -- a

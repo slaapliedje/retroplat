@@ -53,6 +53,7 @@ i32 amiga_px_to_twips_y(i32 px);
 typedef struct {
     struct TextFont *tf;
     wp_bool owns_font;
+    wp_bool outline;         /* PLAT_STYLE_OUTLINE: drawn hollow, 1 px apart */
     plat_paper_face paper;   /* how it measures with paper metrics on */
 } amiga_font;
 

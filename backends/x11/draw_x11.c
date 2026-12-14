@@ -110,6 +110,28 @@ static void line_under(x11_gc *gc, const x11_font *xf, i32 x, i32 base, i32 w)
                        (int)(base - (xf->fs != NULL ? xf->fs->ascent : xf->size_px) / 3), (unsigned)w, (unsigned)t);
 }
 
+/* Hollow letters (PLAT_STYLE_OUTLINE), which X has no style for: each
+   letter in the ink a pixel each way, then in white over the middle,
+   each a pixel further on than the font's own advance, as metrics_x11.c
+   measures it. The width drawn. */
+static i32 outline_text(x11_gc *xg, const x11_font *xf, i32 x, i32 base, const char *s, u32 n)
+{
+    static const int dx[4] = { -1, 1, 0, 0 }, dy[4] = { 0, 0, -1, 1 };
+    i32 cx;
+    u32 i;
+    int k;
+
+    for (k = 0; k < 5; k++) {
+        if (k == 4) XSetForeground(xg->dpy, xg->gc, x11_pixel(xg, 255, 255, 255));
+        for (i = 0, cx = x; i < n; i++) {
+            if (k < 4) XDrawString(xg->dpy, xg->d, xg->gc, (int)cx + dx[k], (int)base + dy[k], s + i, 1);
+            else XDrawString(xg->dpy, xg->d, xg->gc, (int)cx, (int)base, s + i, 1);
+            cx += (i32)XTextWidth(xf->fs, s + i, 1) + 1;
+        }
+    }
+    return cx - x;
+}
+
 typedef struct { x11_gc *gc; const x11_font *xf; } x11_gr_ctx;
 
 static i32 x11_gr_text(void *ctx, const char *bytes, u32 n, i32 x, i32 y, wp_bool draw)
@@ -208,9 +230,14 @@ wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
     } else {
         st = plat_utf8_to_native(utf8, n, (u8 *)buf, (u32)sizeof(buf), &out_len, &unmapped);
         if (st != WP_OK) return st;
-        XDrawString(xg->dpy, xg->d, xg->gc, (int)x, (int)base, buf, (int)out_len);
-        if (xf->synth_bold) XDrawString(xg->dpy, xg->d, xg->gc, (int)x + 1, (int)base, buf, (int)out_len);
-        w = (i32)XTextWidth(xf->fs, buf, (int)out_len) + (xf->synth_bold ? 1 : 0);
+        if (xf->style & PLAT_STYLE_OUTLINE) {
+            w = outline_text(xg, xf, x, base, buf, out_len);
+            solid(xg, r, g, b);
+        } else {
+            XDrawString(xg->dpy, xg->d, xg->gc, (int)x, (int)base, buf, (int)out_len);
+            if (xf->synth_bold) XDrawString(xg->dpy, xg->d, xg->gc, (int)x + 1, (int)base, buf, (int)out_len);
+            w = (i32)XTextWidth(xf->fs, buf, (int)out_len) + (xf->synth_bold ? 1 : 0);
+        }
     }
     if (xf->style & (PLAT_STYLE_UNDERLINE | PLAT_STYLE_STRIKE)) line_under(xg, xf, x, base, w);
     return WP_OK;

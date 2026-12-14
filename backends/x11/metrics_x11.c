@@ -276,6 +276,7 @@ wp_status plat_measure_text(plat_font *f, const u8 *utf8, u32 len,
         st = plat_utf8_to_native(utf8, n, (u8 *)buf, (u32)sizeof(buf), &out_len, &unmapped);
         if (st != WP_OK) return st;
         px = (i32)XTextWidth(xf->fs, buf, (int)out_len);
+        if (xf->style & PLAT_STYLE_OUTLINE) px += (i32)out_len;   /* draw_x11.c's outline_text */
     }
     if (xf->synth_bold && px > 0) px += 1;
     *width_twips_out = x11_px_to_twips(px);

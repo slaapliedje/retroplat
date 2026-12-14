@@ -187,6 +187,7 @@ wp_status plat_font_open(const u8 *utf8_font_name, u32 name_len,
     if (style_flags & (u16)PLAT_STYLE_BOLD)      f->style |= bold;
     if (style_flags & (u16)PLAT_STYLE_ITALIC)    f->style |= italic;
     if (style_flags & (u16)PLAT_STYLE_UNDERLINE) f->style |= underline;
+    if (style_flags & (u16)PLAT_STYLE_OUTLINE)   f->style |= outline;
     /* PLAT_STYLE_STRIKE has no plain QuickDraw Style bit, and the
        document model's own SUPER/SUB never reach this seam -- not mapped,
        the same documented gap metrics_atari.c/metrics_amiga.c each

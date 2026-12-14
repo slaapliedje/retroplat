@@ -130,6 +130,12 @@ code existed. Those bits are now `PLAT_STYLE_*` in `platform.h`, next to
 the `plat_font_open()` argument that consumes them, and `make check-all`
 is what keeps the next one from lasting as long.
 
+The style bits are bold, italic, underline, strikeout and outline.
+`PLAT_STYLE_OUTLINE` (hollow letters) is the machine's own where it has one
+(GEM's outlined effect, QuickDraw's outline); the Amiga and X11 backends draw
+it themselves, the letters in the ink a pixel each way with the paper over the
+middle, and measure it the same way. The text-cell backends ignore it.
+
 An absent cross-toolchain skips rather than fails.
 
 `backends/win32/` has no gate yet.

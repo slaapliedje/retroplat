@@ -274,6 +274,23 @@ wp_status plat_draw_text(plat_gc *gc, plat_font *f, i32 x, i32 y,
         (void)amiga_glyphrun(gc, agc->rp, af->tf, x, y, utf8, n, r, g, b);
         return WP_OK;
     }
+    if (af->outline) {
+        /* No outline style on the Amiga: the letters in the ink a pixel
+           each way, then in the paper over the middle, each a pixel
+           apart (TxSpacing) so neighbours' outlines do not merge. */
+        static const BYTE dx[4] = { -1, 1, 0, 0 }, dy[4] = { 0, 0, -1, 1 };
+        int k;
+        agc->rp->TxSpacing = 1;
+        for (k = 0; k < 4; k++) {
+            Move(agc->rp, (LONG)(x + dx[k]), (LONG)(y + dy[k]));
+            Text(agc->rp, (STRPTR)buf, (ULONG)out_len);
+        }
+        SetAPen(agc->rp, (UBYTE)agc->dri->dri_Pens[BACKGROUNDPEN]);
+        Move(agc->rp, (LONG)x, (LONG)y);
+        Text(agc->rp, (STRPTR)buf, (ULONG)out_len);
+        agc->rp->TxSpacing = 0;
+        return WP_OK;
+    }
     Move(agc->rp, (LONG)x, (LONG)y);
     Text(agc->rp, (STRPTR)buf, (ULONG)out_len);
     return WP_OK;

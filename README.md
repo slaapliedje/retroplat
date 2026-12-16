@@ -190,8 +190,16 @@ built with z88dk (`zcc +zx`, its sccz80 compiler) and runs on a 48K, 128K,
   under the program, and the heap wraps round the top of memory onto the
   screen.
 - **The clock** is the ROM's 50 Hz frame count.
-- **No serial link yet** (`transport_zx.c` opens nothing): the Interface 1,
-  the 128's RS232 socket and the Next's UART each want their own code.
+- **The serial link** is one port, chosen when the program is linked,
+  because z88dk gives both drivers the same names:
+  `-DRP_ZX_SERIAL=1 ... -lrs232if1` for the Interface 1's RS-232 socket
+  (300 to 19200 baud), `-DRP_ZX_SERIAL=2 ... -lrs232plus` for the
+  128K/+2/+3's RS232/MIDI socket (300 to 9600). Without either, no port
+  is listed and nothing opens. The endpoint is `serial:aux:<baud>`. Both
+  are bit-banged with interrupts off, so a byte is caught only while the
+  program waits for one: the far end **must** honour RTS/CTS. Writing
+  times out if the far end never says it is ready, rather than hanging
+  as the ROM's routine does. The Next's UART is still to come.
 
 `make zx-ci` (`tools/zx/ci_zx.sh`) builds `tests/zx_demo.c` into a tape
 and runs it in Fuse on a 48K, a 128K and a +3, under a private X display.
@@ -199,6 +207,17 @@ The demo runs `tests/conformance.c`'s clipboard checks and turns the
 border green when they pass, red when one fails. The gate then types
 keys whose results the demo knows, and the border turns cyan when every
 one came back as this table promises, magenta when one did not.
+
+`make zx-serial-ci` (`tools/zx/ci_zx_serial.sh`) runs `tests/zx_serial.c`
+in Fuse on a 48K with an Interface 1 whose RS-232 lines are two FIFOs,
+with `tools/zx/serial_peer.py` at the far end. At 9600 and then 19200
+baud the Spectrum sends a hello, takes all 256 byte values, and sends them
+back; both ends check every byte. Fuse moves bytes, not timed bits, so the
+rates themselves want a real cable to prove. Its FIFOs are not the bare
+line, either: a 0 byte travels as 0 `*`, and 0 before anything else is
+Fuse's own signalling, which the peer decodes. The 128's socket is
+compiled by `make check-zx` but not run, as no emulator here gives it a
+far end.
 
 `make zx-esxdos-ci` (`tools/zx/ci_zx_esxdos.sh`) runs the file checks
 under the real esxDOS: the demo built with `ZX_FILES`, in ZEsarUX, on a

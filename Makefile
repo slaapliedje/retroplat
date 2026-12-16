@@ -70,7 +70,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx zx-ci zx-esxdos-ci zx-font check-x11 check-motif check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx zx-ci zx-esxdos-ci zx-serial-ci zx-font check-x11 check-motif check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -200,7 +200,11 @@ check-zx:
 		$(ZXCC) +zx -O2 -Iinclude -Ibackends/textcell -Ibackends/zx \
 			-c $$f -o $(BUILD)/zx/`basename $$f .c`.o || exit 1; \
 	done
-	@echo "check-zx: ZX Spectrum backend (with backends/textcell)"
+	@for n in 1 2; do \
+		$(ZXCC) +zx -O2 -DRP_ZX_SERIAL=$$n -Iinclude -Ibackends/textcell -Ibackends/zx \
+			-c backends/zx/transport_zx.c -o $(BUILD)/zx/transport_zx_serial$$n.o || exit 1; \
+	done
+	@echo "check-zx: ZX Spectrum backend (with backends/textcell), both serial ports"
 
 zx-ci:
 	@tools/zx/ci_zx.sh
@@ -209,6 +213,10 @@ zx-ci:
 # unpacked esxDOS 0.8.9 release, ZESARUX the emulator if not on PATH.
 zx-esxdos-ci:
 	@tools/zx/ci_zx_esxdos.sh
+
+# The serial link through Fuse's Interface 1, against tools/zx/serial_peer.py.
+zx-serial-ci:
+	@tools/zx/ci_zx_serial.sh
 
 # backends/zx/font4x8.h is generated: edit tools/zx/font4x8.py, then this.
 zx-font:

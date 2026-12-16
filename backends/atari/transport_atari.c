@@ -189,7 +189,55 @@ typedef struct {
                            port: bit n for code 10+n (fast_codes below) */
     short   old_map;   /* the BIOS device AUX was mapped to before a named
                           port was opened, put back on close; 0 = none */
+    wp_bool big_ibuf;  /* AUX's receive buffer is g_aux_ibuf (aux_ibuf_swap) */
 } atari_transport;
+
+/* AUX's receive buffer, made bigger while the link is open. TOS keeps
+   256 bytes, a quarter of a second at 9600 baud: a reply of a few KB
+   (an ODT file) arriving while the program is anywhere but in
+   serial_read -- writing a part to disk, a GEM call -- overruns it and
+   the frame never completes. TOS 1.04 under Hatari lost every ODT save
+   that way; EmuTOS, the test program's usual TOS, happened not to. The
+   buffer is swapped in the IOREC with interrupts masked (the MFP's
+   receive interrupt writes ibuftl), and TOS's own is put back on close.
+   The BIOS path only: a MiNT device node buffers in the kernel. */
+#define AUX_IBUF_SIZE 8192
+static unsigned char g_aux_ibuf[AUX_IBUF_SIZE];
+static _IOREC *g_aux_io;               /* Iorec(0), fetched in user mode */
+static wp_bool g_aux_swapped;
+static char   *g_aux_old_buf;
+static short   g_aux_old_siz, g_aux_old_low, g_aux_old_high;
+
+static long aux_ibuf_swap(void)        /* Supexec'd: supervisor mode */
+{
+    _IOREC *io = g_aux_io;
+    unsigned short sr;
+
+    __asm__ volatile ("movew %%sr,%0\n\toriw #0x0700,%%sr" : "=d" (sr));
+    if (!g_aux_swapped) {
+        g_aux_old_buf = io->ibuf;
+        g_aux_old_siz = io->ibufsiz;
+        g_aux_old_low = io->ibuflow;
+        g_aux_old_high = io->ibufhi;
+        io->ibuf = (char *)g_aux_ibuf;
+        io->ibufsiz = (short)AUX_IBUF_SIZE;
+        io->ibufhd = 0;
+        io->ibuftl = 0;
+        io->ibuflow = (short)(AUX_IBUF_SIZE / 4);
+        io->ibufhi = (short)(AUX_IBUF_SIZE / 4 * 3);
+        g_aux_swapped = WP_TRUE;
+    } else {
+        io->ibuf = g_aux_old_buf;
+        io->ibufsiz = g_aux_old_siz;
+        io->ibufhd = 0;
+        io->ibuftl = 0;
+        io->ibuflow = g_aux_old_low;
+        io->ibufhi = g_aux_old_high;
+        g_aux_swapped = WP_FALSE;
+    }
+    __asm__ volatile ("movew %0,%%sr" : : "d" (sr));
+    return 0;
+}
 
 #define ATARI_NO_NODE ((short)-1)
 
@@ -560,6 +608,7 @@ static wp_status serial_open(const char *endpoint, u32 connect_timeout_ms,
     t->fd = ATARI_NO_NODE;
     t->flow = flow;
     t->baud = 0;
+    t->big_ibuf = WP_FALSE;
     {
         const char *d = colon + 1;
         while (d < baud_end) t->baud = t->baud * 10u + (u32)(*d++ - '0');
@@ -625,6 +674,11 @@ static wp_status serial_open(const char *endpoint, u32 connect_timeout_ms,
         }
     }
 
+    if (t->fd == ATARI_NO_NODE && !g_aux_swapped) {
+        g_aux_io = (_IOREC *)Iorec(0);
+        (void)Supexec(aux_ibuf_swap);
+        t->big_ibuf = WP_TRUE;
+    }
     *out = (plat_transport *)t;
     return WP_OK;
 }
@@ -735,6 +789,10 @@ static void serial_close(plat_transport *t)
 {
     atari_transport *at = (atari_transport *)t;
 
+    if (at != NULL && at->big_ibuf && g_aux_swapped) {
+        g_aux_io = (_IOREC *)Iorec(0);
+        (void)Supexec(aux_ibuf_swap);
+    }
     if (at != NULL && at->fd != ATARI_NO_NODE) Fclose(at->fd);
     if (at != NULL && at->old_map >= 6) (void)Bconmap(at->old_map);
     mem_free(t);

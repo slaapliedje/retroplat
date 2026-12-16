@@ -38,26 +38,34 @@ typedef struct {
     u32 baud;           /* a tty's speed now; 0 for a socket */
 } unix_transport;
 
-/* An IPv4 address in dots, network order; 0 when s is not one. The
-   resolver is asked only for a name: a static program on AMIX has none. */
-static unsigned long dotted(const char *s)
+/* An IPv4 address in dots, its four bytes in out (network order);
+   WP_FALSE when s is not one. The resolver is asked only for a name: a
+   static program on AMIX has none.
+
+   No htonl or htons in this file: this library's own include/endian.h
+   shadows the C library's <endian.h> for anything built against it, so
+   glibc's <netinet/in.h> never learns the byte order, takes the machine
+   for big-endian and makes them do nothing when optimizing -- right on
+   AMIX and Solaris, wrong on a PC, where every connect went to the
+   wrong port. The bytes are put in order by hand instead. */
+static wp_bool dotted(const char *s, unsigned char out[4])
 {
-    unsigned long v = 0, part = 0;
+    unsigned long part = 0;
     int n = 0, digits = 0;
 
     for (;; s++) {
         if (*s >= '0' && *s <= '9') {
             part = part * 10 + (unsigned long)(*s - '0');
-            if (part > 255 || ++digits > 3) return 0;
+            if (part > 255 || ++digits > 3) return WP_FALSE;
         } else if (*s == '.' || *s == '\0') {
-            if (digits == 0 || ++n > 4) return 0;
-            v = (v << 8) | part;
+            if (digits == 0 || n >= 4) return WP_FALSE;
+            out[n++] = (unsigned char)part;
             part = 0;
             digits = 0;
             if (*s == '\0') break;
-        } else return 0;
+        } else return WP_FALSE;
     }
-    return n == 4 ? htonl(v) : 0;
+    return (wp_bool)(n == 4);
 }
 
 static wp_status new_transport(int fd, u32 baud, unix_transport **out)
@@ -91,9 +99,12 @@ static wp_status open_tcp(const char *hostport, u32 connect_timeout_ms, unix_tra
 
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
-    sa.sin_port = htons((unsigned short)port);
-    sa.sin_addr.s_addr = dotted(host);
-    if (sa.sin_addr.s_addr == 0) {
+    {   /* network order, high byte first (see dotted) */
+        unsigned char *pb = (unsigned char *)&sa.sin_port;
+        pb[0] = (unsigned char)((port >> 8) & 0xFF);
+        pb[1] = (unsigned char)(port & 0xFF);
+    }
+    if (!dotted(host, (unsigned char *)&sa.sin_addr)) {
         struct hostent *h = gethostbyname(host);
         if (h == NULL || h->h_length != 4) return WP_ERR;
         memcpy(&sa.sin_addr, h->h_addr_list[0], 4);

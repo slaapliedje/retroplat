@@ -39,6 +39,8 @@ DOS_TOOLROOT ?= $(HOME)/opt/watcom
 DOSCC        ?= $(DOS_TOOLROOT)/binl64/wcc
 DOS_ENV       = WATCOM=$(DOS_TOOLROOT) PATH=$(DOS_TOOLROOT)/binl64:$$PATH
 
+ZXCC ?= zcc
+
 # Relaxed rather than strict, and deliberately so: the native GEM, MUI,
 # Toolbox and BIOS headers these backends include are not -pedantic-clean,
 # and that is not this gate's business. The gate is the include path.
@@ -68,7 +70,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-x11 check-motif check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx zx-ci zx-font check-x11 check-motif check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -188,6 +190,25 @@ check-unix:
 	done
 	@echo "check-unix: Unix terminal backend (with backends/textcell)"
 
+# The ZX Spectrum backend (48K, 128K, +2, +3; the Next in its Spectrum
+# modes) and the text-cell code it shares with DOS and Unix, through
+# z88dk's sccz80 against the seam's headers alone. `make zx-ci` runs the
+# demo (tests/zx_demo.c) in Fuse: tools/zx/ci_zx.sh.
+check-zx:
+	@mkdir -p $(BUILD)/zx
+	@for f in $(PORTABLE_SRC) backends/textcell/*.c backends/zx/*.c; do \
+		$(ZXCC) +zx -O2 -Iinclude -Ibackends/textcell -Ibackends/zx \
+			-c $$f -o $(BUILD)/zx/`basename $$f .c`.o || exit 1; \
+	done
+	@echo "check-zx: ZX Spectrum backend (with backends/textcell)"
+
+zx-ci:
+	@tools/zx/ci_zx.sh
+
+# backends/zx/font4x8.h is generated: edit tools/zx/font4x8.py, then this.
+zx-font:
+	python3 tools/zx/font4x8.py > backends/zx/font4x8.h
+
 # The X11 backend (drawing and core-font metrics on Xlib, X11R4's API:
 # Atari System V, AMIX, any later server), strict C89 against the seam's
 # headers and Xlib's alone. RetroWP's Motif shell is its application.
@@ -227,6 +248,7 @@ check-all: check
 	@test -x $(MACCC) && $(MAKE) check-mac || echo "-- no Mac toolchain, skipped"
 	@test -x $(DOSCC) && $(MAKE) check-dos || echo "-- no DOS toolchain, skipped"
 	@echo '#include <curses.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-unix || echo "-- no curses, skipped"
+	@command -v $(ZXCC) >/dev/null 2>&1 && $(MAKE) check-zx || echo "-- no z88dk, skipped"
 	@echo '#include <X11/Xlib.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-x11 || echo "-- no Xlib headers, skipped"
 	@echo '#include <Xm/Xm.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-motif || echo "-- no Motif headers, skipped"
 	@test -x $(IIX) && $(MAKE) check-iigs || echo "-- no ORCA/C (Golden Gate iix), skipped"

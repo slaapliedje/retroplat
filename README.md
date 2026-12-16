@@ -182,7 +182,8 @@ built with z88dk (`zcc +zx`, its sccz80 compiler) and runs on a 48K, 128K,
 - **Files** are esxDOS's (a DivMMC or DivIDE; the Next's NextZXOS answers
   the same calls). esxDOS 0.8 has no rename a program can count on, so
   `plat_file_rename` copies and deletes, after checking the new name is
-  free.
+  free. A path is esxDOS's own: `/DOCS/LETTER.TXT`, or relative to its
+  current directory.
 - **Memory** is z88dk's `malloc`; the program sets up the heap when it is
   linked. Set the stack yourself (`-pragma-define:REGISTER_SP=0xFF57`):
   z88dk otherwise keeps BASIC's, which the tape loader's CLEAR leaves just
@@ -197,8 +198,19 @@ and runs it in Fuse on a 48K, a 128K and a +3, under a private X display.
 The demo runs `tests/conformance.c`'s clipboard checks and turns the
 border green when they pass, red when one fails. The gate then types
 keys whose results the demo knows, and the border turns cyan when every
-one came back as this table promises, magenta when one did not. The file
-checks want esxDOS in the emulator and are not run yet.
+one came back as this table promises, magenta when one did not.
+
+`make zx-esxdos-ci` (`tools/zx/ci_zx_esxdos.sh`) runs the file checks
+under the real esxDOS: the demo built with `ZX_FILES`, in ZEsarUX, on a
+48K whose DivMMC boots esxDOS 0.8.9 from an SD card image the script
+makes (a FAT16 partition holding esxDOS's `SYS`, `BIN` and `TMP`). It reads
+the demo's results from its memory through ZEsarUX's remote protocol
+(`tools/zx/zrcp.py`), and the file the demo leaves from the card with
+mtools. Point `ESXDOS_KIT` at the unpacked release from esxdos.org, and
+`ZESARUX` at the emulator if it is not on the path. Not ZEsarUX's own
+esxDOS handler, which serves a host folder but is not esxDOS: it empties
+a file opened for writing in any mode, and has no `F_FGETPOS`, so three of
+the checks fail under it that pass under esxDOS.
 
 The demo is about 39 KB, most of it the text-cell dialogs, the
 conformance checks and the screen code; z88dk's sccz80 makes large code

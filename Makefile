@@ -70,7 +70,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx zx-ci zx-font check-x11 check-motif check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx zx-ci zx-esxdos-ci zx-font check-x11 check-motif check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -204,6 +204,11 @@ check-zx:
 
 zx-ci:
 	@tools/zx/ci_zx.sh
+
+# The file checks under the real esxDOS, in ZEsarUX: ESXDOS_KIT names the
+# unpacked esxDOS 0.8.9 release, ZESARUX the emulator if not on PATH.
+zx-esxdos-ci:
+	@tools/zx/ci_zx_esxdos.sh
 
 # backends/zx/font4x8.h is generated: edit tools/zx/font4x8.py, then this.
 zx-font:

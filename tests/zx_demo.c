@@ -18,6 +18,13 @@
 static u32 g_fails;
 static int g_fail_row = 16;
 
+/* What a gate that can read the Spectrum's memory reads (ZEsarUX's
+   remote protocol, tools/zx/ci_zx_esxdos.sh): 'R' 'P', then the stage
+   reached (1 checks running, 2 checks done, 3 keys all seen), the checks
+   failed, and the keys that came back wrong. Its address is in the link
+   map as _zx_demo_result. */
+unsigned char zx_demo_result[5] = { 'R', 'P', 0, 0, 0 };
+
 static void report(const char *what)
 {
     int col = 2;
@@ -154,7 +161,11 @@ static void echo_keys(void)
             wp_bool ok = (wp_bool)(g_expect[n][0] == ascii && g_expect[n][1] == scan && g_expect[n][2] == sh);
             if (!ok) wrong++;
             n++;
-            if (n == N_EXPECT) outp(0xFE, wrong == 0 ? 5 : 3);   /* cyan: all as promised; magenta: not */
+            if (n == N_EXPECT) {
+                outp(0xFE, wrong == 0 ? 5 : 3);   /* cyan: all as promised; magenta: not */
+                zx_demo_result[4] = (unsigned char)wrong;
+                zx_demo_result[2] = 3;
+            }
         }
         if (col > ZX_COLS - 10) { fill(row, 0, ZX_COLS, 0x07); col = 2; }
         tcell_put(row, col, ascii >= 0x20 && ascii < 0x7F ? ascii : '.', 0x0E);
@@ -173,10 +184,22 @@ int main(void)
     tcell_zx_open();
     draw_screen();
     status("Checking...", 0x70);
+    zx_demo_result[2] = 1;
 
     g_fails = 0;
 #ifdef ZX_FILES
     (void)rp_conformance_files("", report);
+    /* A file left behind, for the gate to find on the host. */
+    {
+        plat_file *f;
+        static const char words[] = "retroplat on esxDOS\r\n";
+        if (plat_file_open("RPDEMO.TXT", PLAT_FILE_WRITE, &f) == WP_OK) {
+            if (plat_file_write(f, (const u8 *)words, sizeof(words) - 1) != WP_OK) report("demo file: write");
+            plat_file_close(f);
+        } else {
+            report("demo file: open");
+        }
+    }
 #endif
     (void)rp_conformance_clipboard(report);
 
@@ -195,6 +218,8 @@ int main(void)
     }
     status(line, (u8)(g_fails == 0 ? 0x2F : 0x4F));
     outp(0xFE, g_fails == 0 ? 4 : 2);     /* the border: green, or red */
+    zx_demo_result[3] = (unsigned char)(g_fails > 255 ? 255 : g_fails);
+    zx_demo_result[2] = 2;
 
     if (plat_window_create((const u8 *)"demo", 4, 0, 0, &w) == WP_OK) {
         plat_dialog_result dr;

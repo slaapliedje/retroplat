@@ -3,7 +3,8 @@
    of the cable (tools/zx/ci_zx_serial.sh): built with RP_ZX_SERIAL and
    one of z88dk's RS-232 libraries.
 
-   At each of 9600 and 19200 baud (9600 alone on the 128 socket) it sends
+   At 9600 baud and then each faster rate the port offers (19200 on the
+   Interface 1, none on the 128 socket, up to 115200 on the Next) it sends
    "RP?" and its round, expects all 256 byte values back in order, and
    sends them back again for the far end to check. The border shows the
    outcome: blue while it runs, green when every round came back whole,
@@ -56,6 +57,8 @@ static void round_trip(plat_transport *t, int round)
     u32 got = 0, n, i;
     wp_status st;
 
+    /* After a change of rate, a moment for the far end to follow. */
+    if (round > 1) plat_sleep_ms(300);
     if (plat_transport_write(t, (const u8 *)hello, 3, 5000) != WP_OK) fail("write hello ", round);
     if (plat_transport_write(t, &tag, 1, 5000) != WP_OK) fail("write tag ", round);
     show(1, "Round, bytes in: ", (u32)round * 1000u);

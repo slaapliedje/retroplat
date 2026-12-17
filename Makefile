@@ -200,7 +200,7 @@ check-zx:
 		$(ZXCC) +zx -O2 -Iinclude -Ibackends/textcell -Ibackends/zx \
 			-c $$f -o $(BUILD)/zx/`basename $$f .c`.o || exit 1; \
 	done
-	@for n in 1 2; do \
+	@for n in 1 2 3; do \
 		$(ZXCC) +zx -O2 -DRP_ZX_SERIAL=$$n -Iinclude -Ibackends/textcell -Ibackends/zx \
 			-c backends/zx/transport_zx.c -o $(BUILD)/zx/transport_zx_serial$$n.o || exit 1; \
 	done

@@ -11,6 +11,8 @@
      -DRP_ZX_SERIAL=1 ... -lrs232if1    the Interface 1's RS-232 socket
      -DRP_ZX_SERIAL=2 ... -lrs232plus   the 128K/+2/+2A/+3's RS232/MIDI
                                         socket (the AY's I/O port)
+     -DRP_ZX_SERIAL=3                   the Spectrum Next's UART (no
+                                        library; see "The Next's UART")
 
    Built without RP_ZX_SERIAL the backend lists no port and opens
    nothing, as on a machine without one. The endpoint is
@@ -88,7 +90,212 @@ u32 plat_serial_port_speeds(const char *name, u32 *rates, u32 cap, u32 *hard_fro
     return 0;
 }
 
-#else /* RP_ZX_SERIAL */
+#elif RP_ZX_SERIAL == 3
+
+/* -- The Next's UART --------------------------------------------------
+
+   The Next's own UART, not bit-banged: a receive buffer the hardware
+   fills, so bytes arrive whether or not the program is waiting, and the
+   far end needs no handshake. Ports (the Next's "UART" registers):
+
+     0x133B  read: status -- bit 0 bytes waiting, bit 1 transmit buffer
+             full, bit 2 receive overflow (clears on read), bit 4
+             transmit buffer empty; write: send a byte
+     0x143B  read: the next byte; write: the prescaler's low 14 bits,
+             seven at a time (bit 7 clear: bits 0-6; set: bits 7-13)
+     0x153B  write: bit 6 picks the Pi's UART rather than the ESP's;
+             bit 4 set writes bits 0-2 as the prescaler's bits 14-16
+
+   The prescaler is the system clock over the rate, and the clock is
+   whichever NextReg 0x11 (video timing) names. This uses the ESP's UART,
+   the one on the Wi-Fi header, which is the one the MiSTer's Next core
+   wires to the MiSTer's own serial line. */
+
+static const u32 g_rates[] = { 115200uL, 57600uL, 38400uL, 19200uL, 9600uL,
+                               4800uL, 2400uL, 1200uL };
+#define N_RATES (sizeof(g_rates) / sizeof(g_rates[0]))
+#define PORT_LABEL "Next UART"
+
+#define UART_STATUS 0x133Bu
+#define UART_TX     0x133Bu
+#define UART_RX     0x143Bu
+#define UART_CTRL   0x153Bu
+#define ST_RX_READY 0x01
+#define ST_TX_FULL  0x02
+#define ST_TX_EMPTY 0x10
+
+/* NextReg 0x11's timings, as the clock each runs the machine at. */
+static const u32 g_clk28[8] = {
+    28000000uL, 28571429uL, 29464286uL, 30000000uL,
+    31000000uL, 32000000uL, 33000000uL, 27000000uL
+};
+
+static wp_bool g_open;
+static u32 g_baud;
+
+static u32 frames_for(u32 ms)
+{
+    return ms / 20u + 1u;
+}
+
+static int eq_nocase(const char *a, const char *b, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; ++i) {
+        char x = a[i], y = b[i];
+        if (x >= 'A' && x <= 'Z') x = (char)(x - 'A' + 'a');
+        if (y >= 'A' && y <= 'Z') y = (char)(y - 'A' + 'a');
+        if (x != y) return 0;
+        if (x == '\0') return 1;
+    }
+    return 1;
+}
+
+static wp_bool listed(u32 baud)
+{
+    u32 i;
+    for (i = 0; i < N_RATES; ++i)
+        if (g_rates[i] == baud) return WP_TRUE;
+    return WP_FALSE;
+}
+
+static u8 status(void)
+{
+    return (u8)inp(UART_STATUS);
+}
+
+static wp_status set_rate(u32 baud)
+{
+    u32 p, since;
+    u8 timing;
+
+    if (!listed(baud)) return WP_RANGE;
+    /* What has been written goes out at the old rate first. */
+    since = zx_frames();
+    while (!(status() & ST_TX_EMPTY))
+        if ((u32)(zx_frames() - since) > 50u) break;
+    outp(0x243Bu, 0x11);
+    timing = (u8)(inp(0x253Bu) & 0x07);
+    p = (g_clk28[timing] + baud / 2u) / baud;
+    outp(UART_CTRL, (u8)(0x10 | ((p >> 14) & 0x07)));      /* the ESP's UART */
+    outp(UART_RX, (u8)(p & 0x7F));
+    outp(UART_RX, (u8)(0x80 | ((p >> 7) & 0x7F)));
+    g_baud = baud;
+    return WP_OK;
+}
+
+wp_status plat_transport_open(const char *endpoint, u32 connect_timeout_ms,
+                               plat_transport **out)
+{
+    const char *dev, *p;
+    size_t dlen;
+    u32 baud = 0;
+    u16 n;
+    WP_UNUSED(connect_timeout_ms);
+    if (out != NULL) *out = NULL;
+    if (endpoint == NULL || out == NULL) return WP_ERR;
+    if (strncmp(endpoint, "serial:", 7) != 0) return WP_UNSUPPORTED;
+    if (g_open) return WP_ERR;
+    dev = endpoint + 7;
+    p = strchr(dev, ':');
+    dlen = p != NULL ? (size_t)(p - dev) : strlen(dev);
+    if (!((dlen == 3 && (eq_nocase(dev, "aux", 3) || eq_nocase(dev, "esp", 3)))))
+        return WP_ERR;
+    if (p != NULL) {
+        ++p;
+        while (*p >= '0' && *p <= '9') baud = baud * 10u + (u32)(*p++ - '0');
+        if (*p != '\0' && *p != ':') return WP_ERR;
+        if (*p == ':' && !(eq_nocase(p + 1, "none", 5) || eq_nocase(p + 1, "hard", 5)))
+            return WP_ERR;
+    }
+    if (baud == 0) baud = 9600uL;
+    if (set_rate(baud) != WP_OK) return WP_ERR;
+    /* Whatever was waiting from before is not ours. */
+    for (n = 0; n < 2048u && (status() & ST_RX_READY); ++n) (void)inp(UART_RX);
+    g_open = WP_TRUE;
+    *out = (plat_transport *)&g_open;
+    return WP_OK;
+}
+
+wp_status plat_transport_read(plat_transport *t, u8 *out, u32 out_cap,
+                               u32 timeout_ms, u32 *out_len)
+{
+    u32 n = 0, start, wait;
+    if (out_len != NULL) *out_len = 0;
+    if (t == NULL || !g_open || out_len == NULL) return WP_ERR;
+    if (out_cap == 0) return WP_OK;
+    start = zx_frames();
+    wait = frames_for(timeout_ms);
+    while (!(status() & ST_RX_READY))
+        if ((u32)(zx_frames() - start) >= wait) return WP_TIMEOUT;
+    while (n < out_cap && (status() & ST_RX_READY)) out[n++] = (u8)inp(UART_RX);
+    *out_len = n;
+    return WP_OK;
+}
+
+wp_status plat_transport_write(plat_transport *t, const u8 *data, u32 len,
+                                u32 timeout_ms)
+{
+    u32 i, since, wait;
+    if (t == NULL || !g_open) return WP_ERR;
+    wait = frames_for(timeout_ms);
+    for (i = 0; i < len; ++i) {
+        since = zx_frames();
+        while (status() & ST_TX_FULL)
+            if ((u32)(zx_frames() - since) >= wait) return WP_TIMEOUT;
+        outp(UART_TX, data[i]);
+    }
+    return WP_OK;
+}
+
+void plat_transport_close(plat_transport *t)
+{
+    u32 since;
+    if (t == NULL || !g_open) return;
+    since = zx_frames();
+    while (!(status() & ST_TX_EMPTY))
+        if ((u32)(zx_frames() - since) > 50u) break;
+    g_open = WP_FALSE;
+}
+
+u32 plat_transport_speeds(plat_transport *t, u32 *rates, u32 cap, u32 *current)
+{
+    u32 i;
+    if (t == NULL || !g_open) {
+        if (current != NULL) *current = 0;
+        return 0;
+    }
+    if (current != NULL) *current = g_baud;
+    for (i = 0; i < N_RATES && i < cap; ++i) rates[i] = g_rates[i];
+    return i;
+}
+
+wp_status plat_transport_set_speed(plat_transport *t, u32 baud)
+{
+    if (t == NULL || !g_open) return WP_ERR;
+    return set_rate(baud);
+}
+
+u32 plat_serial_ports(plat_serial_port *out, u32 cap)
+{
+    if (out == NULL || cap == 0) return 1;
+    strcpy(out[0].name, "aux");
+    strcpy(out[0].label, PORT_LABEL);
+    out[0].flags = PLAT_PORT_CURRENT;
+    return 1;
+}
+
+u32 plat_serial_port_speeds(const char *name, u32 *rates, u32 cap, u32 *hard_from)
+{
+    u32 i;
+    if (hard_from != NULL) *hard_from = 0;
+    if (name == NULL || !(eq_nocase(name, "aux", 4) || eq_nocase(name, "esp", 4)))
+        return 0;
+    for (i = 0; i < N_RATES && i < cap; ++i) rates[i] = g_rates[i];
+    return i;
+}
+
+#else /* RP_ZX_SERIAL 1 or 2 */
 
 #include <rs232.h>
 

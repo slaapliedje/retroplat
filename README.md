@@ -220,8 +220,22 @@ close. The Next's registers are reached through its ports (0x243B and
 the machine under ZEsarUX before `main`. Files, keys and the clock are
 the Spectrum's. 80 columns of cells cost twice the memory of 64, and a
 program as large as the demo leaves too little heap for
-`tcell_keep`'s whole-screen slot. Not there yet: the Next's UART and its
-Wi-Fi module, and more than 48K of memory.
+`tcell_keep`'s whole-screen slot. Not there yet: the Wi-Fi module's own
+commands, and more than 48K of memory.
+
+**The Next's UART** is `-DRP_ZX_SERIAL=3` and needs no library: the
+Next's own UART, with a receive buffer the hardware fills, so bytes
+arrive whether or not the program is waiting and the far end needs no
+handshake. 1200 to 115200 baud; the prescaler is worked out from the
+clock NextReg 0x11 names. It drives the ESP's UART, the one on the Wi-Fi
+header, which is also the one the MiSTer's Next core wires to the
+MiSTer's own serial line. `tests/zx_serial.c` built with it has passed on
+the MiSTer's Next core against `tools/zx/serial_peer_tty.py` on that
+line: all 256 byte values each way at 9600, 115200, 57600, 38400 and
+19200. To repeat it, put the binary on the core's card with
+`tools/zx/mkautoexec.py`'s `nextzxos/autoexec.bas`, start the peer on the
+MiSTer's `/dev/ttyS1`, and load the core. There is no emulator gate:
+ZEsarUX connects its Next's UART to a host device only from its menu.
 
 `make zx-next-ci` (`tools/zx/ci_zx_next.sh`) runs the demo built with
 `RP_ZX_NEXT` in ZEsarUX's Next (`--machine TBBlue`, started straight into

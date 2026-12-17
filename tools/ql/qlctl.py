@@ -12,7 +12,9 @@ command a line:
     shot FILE.png               the QL's screen as sQLux draws it
     key NAME [MODS] [HOLD_MS]   an SDL key name (Return, F1, a, Left+Space);
                                 MODS a comma list of alt, ctrl, shift, or -
-    type TEXT                   plain text, a key a character
+    type TEXT                   plain text, a key a character; not "," or
+                                "<", since sQLux's channel splits key
+                                names at a comma
     mem ADDR LEN                prints the bytes, in hex
     waitmem ADDR HEXBYTES SECS  until memory at ADDR starts with HEXBYTES;
                                 exits 3 if it never does
@@ -71,7 +73,10 @@ def png(data):
 
 
 def press(chan, name, mods=0, hold=80):
-    request(chan, KEY, hold, mods, name.encode())
+    try:
+        request(chan, KEY, hold, mods, name.encode())
+    except ValueError:
+        raise ValueError("sQLux has no key %r" % name)
 
 
 def main():

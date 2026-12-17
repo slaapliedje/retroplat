@@ -11,7 +11,9 @@ import socket
 import sys
 import time
 
-PROMPT = b'command> '
+# The prompt is 'command> ', or 'command@cpu-step> ' while the CPU is
+# stopped; both end so.
+PROMPT = b'> '
 
 
 def connect(port):

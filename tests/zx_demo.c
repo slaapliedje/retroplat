@@ -57,7 +57,11 @@ static void draw_screen(void)
     int r, c;
 
     fill(0, 0, ZX_COLS, 0x70);
+#ifdef RP_ZX_NEXT
+    text(0, 1, "retroplat on the ZX Spectrum Next: 80 columns on the tilemap", 0x70);
+#else
     text(0, 1, "retroplat on the ZX Spectrum: 64 columns, 4x8 cells", 0x70);
+#endif
 
     /* A double-lined box. */
     tcell_put(2, 1, 0xC9, 0x1F);

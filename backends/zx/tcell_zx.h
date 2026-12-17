@@ -6,11 +6,16 @@
 #include "tcell.h"
 
 /* The ZX Spectrum's text-cell screen (backends/textcell/tcell.h): 64
-   columns of 4x8-pixel cells on the 256x192 bitmap, in 24 rows.
-   tcell_zx_open clears the screen and takes it over; tcell_zx_close
-   clears it again and gives it back. */
+   columns of 4x8-pixel cells on the 256x192 bitmap, in 24 rows -- or,
+   built with RP_ZX_NEXT, 80 columns on the Spectrum Next's tilemap, each
+   cell with its own colours. tcell_zx_open clears the screen and takes
+   it over; tcell_zx_close clears it again and gives it back. */
 
+#ifdef RP_ZX_NEXT
+#define ZX_COLS 80
+#else
 #define ZX_COLS 64
+#endif
 #define ZX_ROWS 24
 
 wp_bool tcell_zx_open(void);

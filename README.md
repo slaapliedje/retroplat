@@ -208,6 +208,30 @@ border green when they pass, red when one fails. The gate then types
 keys whose results the demo knows, and the border turns cyan when every
 one came back as this table promises, magenta when one did not.
 
+**The Spectrum Next.** A program built for the plain Spectrum (`zcc +zx`)
+runs on the Next as it is. Built with `-DRP_ZX_NEXT` as well, the screen
+is the Next's tilemap in its text mode instead: 80 columns by 24 rows,
+each cell with its own ink and paper from the PC's sixteen and eight,
+the glyphs this backend's own 4x8 font doubled across to 8x8. The ULA's
+output is turned off and its 16K bank holds the tilemap and glyphs; the
+CPU runs at 28 MHz while the screen is open, and both are put back on
+close. The Next's registers are reached through its ports (0x243B and
+0x253B), so the build is still `+zx`: z88dk's own `+zxn` start-up resets
+the machine under ZEsarUX before `main`. Files, keys and the clock are
+the Spectrum's. 80 columns of cells cost twice the memory of 64, and a
+program as large as the demo leaves too little heap for
+`tcell_keep`'s whole-screen slot. Not there yet: the Next's UART and its
+Wi-Fi module, and more than 48K of memory.
+
+`make zx-next-ci` (`tools/zx/ci_zx_next.sh`) runs the demo built with
+`RP_ZX_NEXT` in ZEsarUX's Next (`--machine TBBlue`, started straight into
+its 48K ROM). It loads the program into memory over the remote protocol,
+starts it, reads the clipboard checks' result from memory, sends the same
+keys as `make zx-ci` as ZEsarUX key events, and keeps screenshots of the
+80-column screen in `build/zx-next/`. Files are not run there: ZEsarUX's
+Next does not boot esxDOS on a DivMMC, and NextZXOS answers the same calls
+`make zx-esxdos-ci` checks on a 48K.
+
 `make zx-serial-ci` (`tools/zx/ci_zx_serial.sh`) runs `tests/zx_serial.c`
 in Fuse on a 48K with an Interface 1 whose RS-232 lines are two FIFOs,
 with `tools/zx/serial_peer.py` at the far end. At 9600 and then 19200

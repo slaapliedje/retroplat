@@ -8,6 +8,8 @@
 /* The text-cell screen on a ZX Spectrum (48K, 128K, +2, +3, and the
    Next in its Spectrum modes): 64 columns of 4x8 cells drawn into the
    ULA's bitmap at 0x4000, with this backend's own font (font4x8.h).
+   Built with RP_ZX_NEXT it is instead the Spectrum Next's tilemap, 80
+   columns (see "The Next" below).
 
    Colour is the Spectrum's attribute: one ink and one paper for each
    8x8 square, which here is two cells. The pair takes its colours from
@@ -47,6 +49,7 @@ u32 zx_frames(void)
     return a;
 }
 
+#ifndef RP_ZX_NEXT
 static u8 *bitmap_at(int row, u8 line, u8 k)
 {
     return (u8 *)(0x4000u | ((u16)(row & 0x18) << 8) | ((u16)line << 8)
@@ -92,6 +95,130 @@ static void draw_pair(int row, u8 k)
         (u8)(((base & 0x08) ? 0x40 : 0) | (paper << 3) | ink);
 }
 
+#else
+/* -- The Next -----------------------------------------------------------
+
+   The Next's tilemap in its 80x32 text mode: each cell a byte naming its
+   glyph and a byte naming a pair of colours, the glyphs one bit deep, 8x8,
+   drawn from this backend's 4x8 font with each pixel doubled across.
+   Text mode takes a cell's colour from the tilemap palette at (attribute
+   AND 0xFE) for paper and that plus one for ink, so the 128 pairs are
+   every PC ink (16) on every PC paper (8): the pair for paper p and ink
+   i is (p * 16 + i), its attribute twice that.
+
+   Everything lives in the ULA's 16K bank, at the ULA's own screen, whose
+   output is turned off: the tilemap at 0x4000 (24 rows of 80 cells, two
+   bytes each, 0x4000-0x4EFF) and the glyphs at 0x4F00 (256 of 8 bytes,
+   to 0x56FF). The tilemap's other eight rows would read the glyphs, so
+   the clip window shows only the 24, centred in the 256 lines by the
+   tilemap's Y offset. The caret is the cell's colours swapped.
+
+   NextReg numbers and bits are the Next's own (the user manual's
+   "Next Registers" chapter): 0x07 CPU speed, 0x1B tilemap clip window,
+   0x1C clip index reset, 0x2F-0x31 tilemap offsets, 0x40-0x43 palette,
+   0x4A fallback colour, 0x68 ULA control, 0x6B tilemap control,
+   0x6C default attribute, 0x6E tilemap base, 0x6F glyph base. */
+
+#define NEXT_REG_SELECT 0x243Bu
+#define NEXT_REG_ACCESS 0x253Bu
+#define TILEMAP ((u8 *)0x4000u)
+#define GLYPHS  ((u8 *)0x4F00u)
+
+static u8 g_saved_speed;
+
+static void nextreg(u8 reg, u8 val)
+{
+    outp(NEXT_REG_SELECT, reg);
+    outp(NEXT_REG_ACCESS, val);
+}
+
+static u8 nextreg_get(u8 reg)
+{
+    outp(NEXT_REG_SELECT, reg);
+    return (u8)inp(NEXT_REG_ACCESS);
+}
+
+/* The PC's sixteen colours (tcell.h's numbering) as the Next's 8-bit
+   RRRGGGBB. */
+static const u8 g_next_rgb[16] = {
+    0x00, 0x02, 0x14, 0x16, 0xA0, 0xA2, 0xA8, 0xB6,
+    0x6D, 0x6F, 0x7D, 0x7F, 0xED, 0xEF, 0xFC, 0xFF
+};
+
+static void draw_cell(int row, int col)
+{
+    u16 i = CELL(row, col);
+    u8 at = g_at[i];
+    u8 ink = (u8)(at & 0x0F), paper = (u8)((at >> 4) & 0x07);
+    u8 *t = TILEMAP + i * 2u;
+
+    if (g_cur_on && g_cur_row == row && g_cur_col == col) {
+        u8 x = ink;
+        ink = (u8)(paper | (ink & 0x08));   /* paper as ink, bright as it was */
+        paper = (u8)(x & 0x07);
+    }
+    t[0] = g_ch[i];
+    t[1] = (u8)(((paper << 4) | ink) << 1);
+}
+
+static void next_open(void)
+{
+    u16 c, i;
+    u8 line;
+
+    g_saved_speed = (u8)(nextreg_get(0x07) & 0x03);
+    nextreg(0x07, 0x03);                 /* 28 MHz */
+
+    /* The glyphs: each 4-pixel half-row of font4x8 doubled to 8. */
+    for (c = 0; c < 256u; c++) {
+        for (line = 0; line < 8; line++) {
+            u8 n = (u8)((line & 1) ? (zx_font4x8[c][line >> 1] & 0x0F)
+                                   : (zx_font4x8[c][line >> 1] >> 4));
+            u8 w = 0;
+            if (n & 8) w |= 0xC0;
+            if (n & 4) w |= 0x30;
+            if (n & 2) w |= 0x0C;
+            if (n & 1) w |= 0x03;
+            GLYPHS[c * 8u + line] = w;
+        }
+    }
+
+    /* The tilemap's first palette: paper then ink, for each pair. */
+    nextreg(0x43, 0x30);
+    nextreg(0x40, 0);
+    for (i = 0; i < 128u; i++) {
+        nextreg(0x41, g_next_rgb[(i >> 4) & 0x07]);
+        nextreg(0x41, g_next_rgb[i & 0x0F]);
+    }
+
+    nextreg(0x6E, 0x00);                 /* tilemap at 0x4000 */
+    nextreg(0x6F, 0x0F);                 /* glyphs at 0x4F00 */
+    nextreg(0x6C, 0x00);
+    nextreg(0x2F, 0); nextreg(0x30, 0);  /* no X offset */
+    nextreg(0x31, 224);                  /* line 32 shows tilemap line 0 */
+    nextreg(0x1C, 0x08);                 /* the tilemap clip index from X1 */
+    nextreg(0x1B, 0); nextreg(0x1B, 159);
+    nextreg(0x1B, 32); nextreg(0x1B, 223);
+    nextreg(0x4A, 0x00);                 /* black where nothing is drawn */
+    nextreg(0x68, (u8)(nextreg_get(0x68) | 0x80));   /* the ULA off */
+    nextreg(0x6B, 0xC9);                 /* on, 80x32, attributes, text mode, over the ULA */
+}
+
+static void next_close(void)
+{
+    nextreg(0x6B, 0x00);
+    nextreg(0x68, (u8)(nextreg_get(0x68) & 0x7F));
+    nextreg(0x07, g_saved_speed);
+}
+
+#endif
+
+#ifdef RP_ZX_NEXT
+#define DRAW(r, c) draw_cell((r), (c))
+#else
+#define DRAW(r, c) draw_pair((r), (u8)((c) >> 1))
+#endif
+
 int tcell_cols(void) { return ZX_COLS; }
 int tcell_rows(void) { return ZX_ROWS; }
 
@@ -104,7 +231,7 @@ void tcell_put(int row, int col, u8 ch, u8 attr)
     if (g_ch[i] == ch && g_at[i] == attr) return;
     g_ch[i] = ch;
     g_at[i] = attr;
-    draw_pair(row, (u8)(col >> 1));
+    DRAW(row, col);
 }
 
 u8 tcell_attr(int row, int col)
@@ -126,8 +253,8 @@ void tcell_cursor(int row, int col)
 
     g_cur_row = row;
     g_cur_col = col;
-    if (r0 >= 0 && r0 < ZX_ROWS && c0 >= 0 && c0 < ZX_COLS) draw_pair(r0, (u8)(c0 >> 1));
-    if (row >= 0 && row < ZX_ROWS && col >= 0 && col < ZX_COLS) draw_pair(row, (u8)(col >> 1));
+    if (r0 >= 0 && r0 < ZX_ROWS && c0 >= 0 && c0 < ZX_COLS) DRAW(r0, c0);
+    if (row >= 0 && row < ZX_ROWS && col >= 0 && col < ZX_COLS) DRAW(row, col);
 }
 
 void tcell_cursor_show(wp_bool show)
@@ -197,9 +324,18 @@ wp_bool tcell_zx_open(void)
     int k, r;
 
     for (i = 0; i < (u16)(ZX_ROWS * ZX_COLS); i++) { g_ch[i] = ' '; g_at[i] = 0x07; }
+#ifdef RP_ZX_NEXT
+    WP_UNUSED(k);
+    for (r = 0; r < ZX_ROWS; r++) {
+        int c;
+        for (c = 0; c < ZX_COLS; c++) draw_cell(r, c);
+    }
+    next_open();
+#else
     for (r = 0; r < ZX_ROWS; r++) {
         for (k = 0; k < ZX_COLS / 2; k++) draw_pair(r, (u8)k);
     }
+#endif
     /* The border black, as the screen's edge on a PC monitor. */
     outp(0xFE, 0);
     return WP_TRUE;
@@ -208,6 +344,10 @@ wp_bool tcell_zx_open(void)
 void tcell_zx_close(void)
 {
     u16 i;
+
+#ifdef RP_ZX_NEXT
+    next_close();
+#endif
 
     for (i = 0; i < 6144u; i++) *(u8 *)(0x4000u + i) = 0;
     for (i = 0; i < 768u; i++) *(u8 *)(0x5800u + i) = 0x38;   /* black ink, white paper */

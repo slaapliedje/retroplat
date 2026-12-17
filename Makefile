@@ -70,7 +70,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx zx-ci zx-esxdos-ci zx-serial-ci zx-font check-x11 check-motif check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx zx-ci zx-esxdos-ci zx-next-ci zx-serial-ci zx-font check-x11 check-motif check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -204,7 +204,9 @@ check-zx:
 		$(ZXCC) +zx -O2 -DRP_ZX_SERIAL=$$n -Iinclude -Ibackends/textcell -Ibackends/zx \
 			-c backends/zx/transport_zx.c -o $(BUILD)/zx/transport_zx_serial$$n.o || exit 1; \
 	done
-	@echo "check-zx: ZX Spectrum backend (with backends/textcell), both serial ports"
+	@$(ZXCC) +zx -O2 -DRP_ZX_NEXT -Iinclude -Ibackends/textcell -Ibackends/zx \
+		-c backends/zx/tcell_zx.c -o $(BUILD)/zx/tcell_zx_next.o || exit 1
+	@echo "check-zx: ZX Spectrum backend (with backends/textcell), both serial ports, the Next's screen"
 
 zx-ci:
 	@tools/zx/ci_zx.sh
@@ -213,6 +215,10 @@ zx-ci:
 # unpacked esxDOS 0.8.9 release, ZESARUX the emulator if not on PATH.
 zx-esxdos-ci:
 	@tools/zx/ci_zx_esxdos.sh
+
+# The Next's 80-column screen and keys, in ZEsarUX's Next (ZESARUX as above).
+zx-next-ci:
+	@tools/zx/ci_zx_next.sh
 
 # The serial link through Fuse's Interface 1, against tools/zx/serial_peer.py.
 zx-serial-ci:

@@ -70,7 +70,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx zx-ci zx-esxdos-ci zx-next-ci zx-serial-ci zx-font check-x11 check-motif check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx check-zx-esp zx-ci zx-esxdos-ci zx-next-ci zx-serial-ci zx-font check-x11 check-motif check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -208,6 +208,14 @@ check-zx:
 		-c backends/zx/tcell_zx.c -o $(BUILD)/zx/tcell_zx_next.o || exit 1
 	@echo "check-zx: ZX Spectrum backend (with backends/textcell), both serial ports, the Next's screen"
 
+# The Next's tcp: link (transport_zx.c, RP_ZX_SERIAL=3) on the host,
+# against a pretend ESP8266: tests/zx_esp_host.c.
+check-zx-esp:
+	@mkdir -p $(BUILD)/host
+	@$(CC) $(CFLAGS_HOST) -Iinclude -Ibackends/textcell -Ibackends/zx \
+		tests/zx_esp_host.c -o $(BUILD)/host/zx_esp_host
+	@$(BUILD)/host/zx_esp_host
+
 zx-ci:
 	@tools/zx/ci_zx.sh
 
@@ -258,6 +266,7 @@ check-iigs:
 
 # An absent cross-toolchain is not a failed gate.
 check-all: check
+	@$(MAKE) check-zx-esp
 	@command -v $(ATARICC) >/dev/null 2>&1 && $(MAKE) check-atari || echo "-- no Atari toolchain, skipped"
 	@test -x $(G4XCC) && test -f $(GEM4XE_SDK)/include/gem.h && $(MAKE) check-gem4xe || echo "-- no Calypsi or gem4xe kit, skipped"
 	@test -x $(AMIGACC) && $(MAKE) check-amiga || echo "-- no Amiga toolchain, skipped"

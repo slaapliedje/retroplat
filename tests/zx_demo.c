@@ -21,9 +21,41 @@ static int g_fail_row = 16;
 /* What a gate that can read the Spectrum's memory reads (ZEsarUX's
    remote protocol, tools/zx/ci_zx_esxdos.sh): 'R' 'P', then the stage
    reached (1 checks running, 2 checks done, 3 keys all seen), the checks
-   failed, and the keys that came back wrong. Its address is in the link
-   map as _zx_demo_result. */
-unsigned char zx_demo_result[5] = { 'R', 'P', 0, 0, 0 };
+   failed, and the keys that came back wrong; then, built for the Next,
+   the page NextZXOS gave for saved screens (0 for none) and the cells a
+   saved screen did not bring back (keep_check). Its address is in the
+   link map as _zx_demo_result. */
+unsigned char zx_demo_result[7] = { 'R', 'P', 0, 0, 0, 0, 0 };
+
+#ifdef RP_ZX_NEXT
+/* Saved screens: a pattern kept whole (slot 0) and in part (slot 1),
+   painted over, and put back, every cell's colours checked. Answers the
+   cells wrong, up to 255; a screen that was never kept comes back as
+   every cell wrong. */
+static u8 cell_attr(int r, int c) { return (u8)((r * 7 + c) & 0x7F); }
+
+static unsigned keep_check(void)
+{
+    unsigned wrong = 0;
+    int r, c, top = 4, rows = TCELL_KEEP_ROWS;
+
+    for (r = 0; r < ZX_ROWS; r++)
+        for (c = 0; c < ZX_COLS; c++) tcell_put(r, c, (u8)('A' + (r + c) % 26), cell_attr(r, c));
+    tcell_keep(0, 0, ZX_ROWS);
+    tcell_keep(1, top, rows);
+    for (r = 0; r < ZX_ROWS; r++)
+        for (c = 0; c < ZX_COLS; c++) tcell_put(r, c, ' ', 0x07);
+    tcell_back(0, 0, ZX_ROWS);
+    for (r = 0; r < ZX_ROWS; r++)
+        for (c = 0; c < ZX_COLS; c++) if (tcell_attr(r, c) != cell_attr(r, c) && wrong < 255) wrong++;
+    for (r = top; r < top + rows; r++)
+        for (c = 0; c < ZX_COLS; c++) tcell_put(r, c, ' ', 0x07);
+    tcell_back(1, top, rows);
+    for (r = top; r < top + rows; r++)
+        for (c = 0; c < ZX_COLS; c++) if (tcell_attr(r, c) != cell_attr(r, c) && wrong < 255) wrong++;
+    return wrong;
+}
+#endif
 
 static void report(const char *what)
 {
@@ -186,6 +218,15 @@ int main(void)
     plat_window *w = NULL;
 
     tcell_zx_open();
+#ifdef RP_ZX_NEXT
+    zx_demo_result[5] = tcell_zx_keep_page();
+    zx_demo_result[6] = (unsigned char)keep_check();
+    {
+        int r, c;
+        for (r = 0; r < ZX_ROWS; r++)
+            for (c = 0; c < ZX_COLS; c++) tcell_put(r, c, ' ', 0x07);
+    }
+#endif
     draw_screen();
     status("Checking...", 0x70);
     zx_demo_result[2] = 1;

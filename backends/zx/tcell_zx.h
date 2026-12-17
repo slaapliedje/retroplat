@@ -25,4 +25,10 @@ void    tcell_zx_close(void);
    timer_zx.c's clock and tcell_zx.c's key repeat. */
 u32 zx_frames(void);
 
+#ifdef RP_ZX_NEXT
+/* The 8K page of the Next's RAM that NextZXOS gave for saved screens
+   (tcell_keep), 0 when they come from the heap instead. */
+u8 tcell_zx_keep_page(void);
+#endif
+
 #endif

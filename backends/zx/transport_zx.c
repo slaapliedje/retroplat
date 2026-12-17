@@ -130,7 +130,6 @@ static const u32 g_clk28[8] = {
     31000000uL, 32000000uL, 33000000uL, 27000000uL
 };
 
-static wp_bool g_open;
 static u32 g_baud;
 
 static u32 frames_for(u32 ms)
@@ -184,6 +183,188 @@ static wp_status set_rate(u32 baud)
     return WP_OK;
 }
 
+static wp_bool raw_put(u8 b, u32 wait)
+{
+    u32 since = zx_frames();
+    while (status() & ST_TX_FULL)
+        if ((u32)(zx_frames() - since) >= wait) return WP_FALSE;
+    outp(UART_TX, b);
+    return WP_TRUE;
+}
+
+/* -- tcp:host:port through the ESP8266 ------------------------------
+
+   The Next's Wi-Fi module answers the ESP8266's AT commands on this
+   UART at 115200. It is joined to a network by NextZXOS's own set-up
+   (it keeps the network and its password itself), so this never sees
+   either: it opens one TCP connection with AT+CIPSTART, sends with
+   AT+CIPSEND (the length, the module's '>', the bytes, its SEND OK), and
+   takes what arrives from the module's "+IPD,n:" and the n bytes after
+   it. Those can come while a send is waiting for its SEND OK, so every
+   byte from the module goes through one parser, and what the far end
+   sent waits in a ring until it is read. */
+
+#define RX_RING 512u
+static u8  g_ring[RX_RING];
+static u16 g_head, g_tail;          /* ring: g_tail is read, g_head written */
+static u8  g_line[24];
+static u8  g_llen;
+static u16 g_ipd_left;              /* bytes of a +IPD still to come */
+static u8  g_ipd_len;               /* in "+IPD,n:", digits of n seen */
+static u8  g_ok, g_err, g_prompt, g_sent, g_closed;
+static u8  g_mode;                  /* 0 closed, 1 serial, 2 tcp */
+
+static wp_bool line_is(const char *w)
+{
+    u8 i;
+    for (i = 0; i < g_llen && w[i] != '\0'; ++i)
+        if (g_line[i] != (u8)w[i]) return WP_FALSE;
+    return i == g_llen && w[i] == '\0';
+}
+
+static void parse(u8 b)
+{
+    if (g_ipd_len != 0) {                   /* the n of "+IPD,n:" */
+        if (b >= '0' && b <= '9') {
+            g_ipd_left = (u16)(g_ipd_left * 10u + (u16)(b - '0'));
+            return;
+        }
+        g_ipd_len = 0;
+        if (b != ':') g_ipd_left = 0;       /* not the form expected */
+        return;
+    }
+    if (g_ipd_left != 0) {                  /* its bytes */
+        u16 next = (u16)((g_head + 1u) % RX_RING);
+        if (next != g_tail) { g_ring[g_head] = b; g_head = next; }
+        --g_ipd_left;
+        return;
+    }
+    if (b == '\n') {
+        if (g_llen != 0 && g_line[g_llen - 1] == '\r') --g_llen;
+        if (line_is("OK")) g_ok = 1;
+        else if (line_is("SEND OK")) g_sent = 1;
+        else if (line_is("ERROR") || line_is("SEND FAIL") || line_is("FAIL")) g_err = 1;
+        else if (line_is("CLOSED") || line_is("0,CLOSED")) g_closed = 1;
+        g_llen = 0;
+        return;
+    }
+    if (b == '>' && g_llen == 0) { g_prompt = 1; return; }
+    if (g_llen < sizeof(g_line)) g_line[g_llen++] = b;
+    if (g_llen == 5 && line_is("+IPD,")) { g_llen = 0; g_ipd_len = 1; g_ipd_left = 0; }
+}
+
+/* Takes what the module has sent. While a +IPD's bytes are coming and
+   the ring is full, the rest stays in the UART's own buffer until the
+   program reads: the ring holds at most RX_RING - 1 bytes not yet read,
+   and a send waiting behind them waits too. */
+static void pump(void)
+{
+    u16 n;
+    for (n = 0; n < 1024u && (status() & ST_RX_READY); ++n) {
+        if (g_ipd_left != 0 && g_ipd_len == 0
+            && (u16)((g_head + 1u) % RX_RING) == g_tail) break;
+        parse((u8)inp(UART_RX));
+    }
+}
+
+static void say(const char *s)
+{
+    while (*s) (void)raw_put((u8)*s++, 25u);
+}
+
+/* Waits for a flag the parser raises (or an error), up to `ms`. */
+static wp_bool wait_for(u8 *flag, u32 ms)
+{
+    u32 start = zx_frames(), wait = frames_for(ms);
+    for (;;) {
+        pump();
+        if (*flag) return WP_TRUE;
+        if (g_err) return WP_FALSE;
+        if ((u32)(zx_frames() - start) >= wait) return WP_FALSE;
+    }
+}
+
+static wp_bool command(const char *cmd, u32 ms)
+{
+    g_ok = g_err = 0;
+    say(cmd);
+    say("\r\n");
+    return wait_for(&g_ok, ms);
+}
+
+static wp_status tcp_open(const char *spec, u32 connect_timeout_ms)
+{
+    static char cmd[96];
+    const char *colon = strrchr(spec, ':');
+    char *p;
+    size_t hlen;
+    int tries;
+
+    if (colon == NULL || colon == spec || colon[1] == '\0') return WP_ERR;
+    hlen = (size_t)(colon - spec);
+    if (hlen > 63u || strlen(colon + 1) > 5u) return WP_ERR;
+    if (set_rate(115200uL) != WP_OK) return WP_ERR;
+    g_head = g_tail = 0; g_llen = 0; g_ipd_left = 0; g_ipd_len = 0; g_closed = 0;
+    pump();
+    for (tries = 0; tries < 3; ++tries) if (command("AT", 1000)) break;
+    if (tries == 3) return WP_ERR;                  /* no module answering */
+    (void)command("ATE0", 1000);
+    (void)command("AT+CIPCLOSE", 1000);             /* a connection left open */
+    if (!command("AT+CIPMUX=0", 1000)) return WP_ERR;
+    p = cmd;
+    strcpy(p, "AT+CIPSTART=\"TCP\",\""); p += strlen(p);
+    memcpy(p, spec, hlen); p += hlen;
+    *p++ = '"'; *p++ = ',';
+    strcpy(p, colon + 1);
+    if (!command(cmd, connect_timeout_ms ? connect_timeout_ms : 10000uL)) return WP_ERR;
+    g_closed = 0;
+    return WP_OK;
+}
+
+static wp_status tcp_read(u8 *out, u32 out_cap, u32 timeout_ms, u32 *out_len)
+{
+    u32 n = 0, start = zx_frames(), wait = frames_for(timeout_ms);
+    for (;;) {
+        pump();
+        while (n < out_cap && g_tail != g_head) {
+            out[n++] = g_ring[g_tail];
+            g_tail = (u16)((g_tail + 1u) % RX_RING);
+        }
+        if (n != 0) { *out_len = n; return WP_OK; }
+        if (g_closed) return WP_ERR;
+        if ((u32)(zx_frames() - start) >= wait) return WP_TIMEOUT;
+    }
+}
+
+static wp_status tcp_write(const u8 *data, u32 len, u32 timeout_ms)
+{
+    static char cmd[20];
+    u32 i, chunk;
+    while (len != 0) {
+        chunk = len > 1024u ? 1024u : len;
+        strcpy(cmd, "AT+CIPSEND=");
+        {
+            char digits[6];
+            int k = 0;
+            u32 v = chunk;
+            char *p = cmd + strlen(cmd);
+            do { digits[k++] = (char)('0' + v % 10u); v /= 10u; } while (v != 0);
+            while (k > 0) *p++ = digits[--k];
+            *p = '\0';
+        }
+        g_prompt = g_sent = g_ok = g_err = 0;
+        say(cmd);
+        say("\r\n");
+        if (!wait_for(&g_prompt, timeout_ms)) return g_err ? WP_ERR : WP_TIMEOUT;
+        for (i = 0; i < chunk; ++i)
+            if (!raw_put(data[i], frames_for(timeout_ms))) return WP_TIMEOUT;
+        if (!wait_for(&g_sent, timeout_ms)) return g_err ? WP_ERR : WP_TIMEOUT;
+        data += chunk;
+        len -= chunk;
+    }
+    return WP_OK;
+}
+
 wp_status plat_transport_open(const char *endpoint, u32 connect_timeout_ms,
                                plat_transport **out)
 {
@@ -191,11 +372,16 @@ wp_status plat_transport_open(const char *endpoint, u32 connect_timeout_ms,
     size_t dlen;
     u32 baud = 0;
     u16 n;
-    WP_UNUSED(connect_timeout_ms);
     if (out != NULL) *out = NULL;
     if (endpoint == NULL || out == NULL) return WP_ERR;
+    if (g_mode != 0) return WP_ERR;
+    if (strncmp(endpoint, "tcp:", 4) == 0) {
+        if (tcp_open(endpoint + 4, connect_timeout_ms) != WP_OK) return WP_ERR;
+        g_mode = 2;
+        *out = (plat_transport *)&g_mode;
+        return WP_OK;
+    }
     if (strncmp(endpoint, "serial:", 7) != 0) return WP_UNSUPPORTED;
-    if (g_open) return WP_ERR;
     dev = endpoint + 7;
     p = strchr(dev, ':');
     dlen = p != NULL ? (size_t)(p - dev) : strlen(dev);
@@ -212,8 +398,8 @@ wp_status plat_transport_open(const char *endpoint, u32 connect_timeout_ms,
     if (set_rate(baud) != WP_OK) return WP_ERR;
     /* Whatever was waiting from before is not ours. */
     for (n = 0; n < 2048u && (status() & ST_RX_READY); ++n) (void)inp(UART_RX);
-    g_open = WP_TRUE;
-    *out = (plat_transport *)&g_open;
+    g_mode = 1;
+    *out = (plat_transport *)&g_mode;
     return WP_OK;
 }
 
@@ -222,8 +408,9 @@ wp_status plat_transport_read(plat_transport *t, u8 *out, u32 out_cap,
 {
     u32 n = 0, start, wait;
     if (out_len != NULL) *out_len = 0;
-    if (t == NULL || !g_open || out_len == NULL) return WP_ERR;
+    if (t == NULL || g_mode == 0 || out_len == NULL) return WP_ERR;
     if (out_cap == 0) return WP_OK;
+    if (g_mode == 2) return tcp_read(out, out_cap, timeout_ms, out_len);
     start = zx_frames();
     wait = frames_for(timeout_ms);
     while (!(status() & ST_RX_READY))
@@ -236,32 +423,30 @@ wp_status plat_transport_read(plat_transport *t, u8 *out, u32 out_cap,
 wp_status plat_transport_write(plat_transport *t, const u8 *data, u32 len,
                                 u32 timeout_ms)
 {
-    u32 i, since, wait;
-    if (t == NULL || !g_open) return WP_ERR;
+    u32 i, wait;
+    if (t == NULL || g_mode == 0) return WP_ERR;
+    if (g_mode == 2) return tcp_write(data, len, timeout_ms);
     wait = frames_for(timeout_ms);
-    for (i = 0; i < len; ++i) {
-        since = zx_frames();
-        while (status() & ST_TX_FULL)
-            if ((u32)(zx_frames() - since) >= wait) return WP_TIMEOUT;
-        outp(UART_TX, data[i]);
-    }
+    for (i = 0; i < len; ++i)
+        if (!raw_put(data[i], wait)) return WP_TIMEOUT;
     return WP_OK;
 }
 
 void plat_transport_close(plat_transport *t)
 {
     u32 since;
-    if (t == NULL || !g_open) return;
+    if (t == NULL || g_mode == 0) return;
+    if (g_mode == 2) (void)command("AT+CIPCLOSE", 2000);
     since = zx_frames();
     while (!(status() & ST_TX_EMPTY))
         if ((u32)(zx_frames() - since) > 50u) break;
-    g_open = WP_FALSE;
+    g_mode = 0;
 }
 
 u32 plat_transport_speeds(plat_transport *t, u32 *rates, u32 cap, u32 *current)
 {
     u32 i;
-    if (t == NULL || !g_open) {
+    if (t == NULL || g_mode != 1) {
         if (current != NULL) *current = 0;
         return 0;
     }
@@ -272,7 +457,8 @@ u32 plat_transport_speeds(plat_transport *t, u32 *rates, u32 cap, u32 *current)
 
 wp_status plat_transport_set_speed(plat_transport *t, u32 baud)
 {
-    if (t == NULL || !g_open) return WP_ERR;
+    if (t == NULL || g_mode == 0) return WP_ERR;
+    if (g_mode != 1) return WP_UNSUPPORTED;
     return set_rate(baud);
 }
 
@@ -528,7 +714,12 @@ u32 plat_serial_port_speeds(const char *name, u32 *rates, u32 cap, u32 *hard_fro
 
 #endif /* RP_ZX_SERIAL */
 
+/* The Next has its Wi-Fi module (tcp: above); the others have no network. */
 wp_bool plat_network_available(void)
 {
+#if defined(RP_ZX_SERIAL) && RP_ZX_SERIAL == 3
+    return WP_TRUE;
+#else
     return WP_FALSE;
+#endif
 }

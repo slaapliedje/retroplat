@@ -218,18 +218,30 @@ CPU runs at 28 MHz while the screen is open, and both are put back on
 close. The Next's registers are reached through its ports (0x243B and
 0x253B), so the build is still `+zx`: z88dk's own `+zxn` start-up resets
 the machine under ZEsarUX before `main`. Files, keys and the clock are
-the Spectrum's. 80 columns of cells cost twice the memory of 64, and a
-program as large as the demo leaves too little heap for
-`tcell_keep`'s whole-screen slot. Not there yet: the Wi-Fi module's own
-commands, and more than 48K of memory.
+the Spectrum's; files go through NextZXOS's esxDOS calls. The characters
+are read back from the tilemap rather than kept twice. Saved screens
+(`tcell_keep`, 3,840 bytes for a whole one) go in an 8K page of the
+Next's own RAM that NextZXOS hands out (`IDE_BANK`), mapped in at
+0x2000 only while they are copied; without NextZXOS, or with no page to
+spare, they come from the heap as on any Spectrum.
 
-**The Next's UART** is `-DRP_ZX_SERIAL=3` and needs no library: the
+**The Next's UART and Wi-Fi** are `-DRP_ZX_SERIAL=3` and need no library: the
 Next's own UART, with a receive buffer the hardware fills, so bytes
 arrive whether or not the program is waiting and the far end needs no
 handshake. 1200 to 115200 baud; the prescaler is worked out from the
 clock NextReg 0x11 names. It drives the ESP's UART, the one on the Wi-Fi
 header, which is also the one the MiSTer's Next core wires to the
-MiSTer's own serial line. `tests/zx_serial.c` built with it has passed on
+MiSTer's own serial line. On a real Next that UART reaches the Wi-Fi
+module, so the same build also opens `tcp:host:port`: it speaks the
+ESP8266's AT commands at 115200 (`AT+CIPSTART`, `AT+CIPSEND` and its `>`,
+the module's `+IPD,n:`), with what arrives during a send kept in a
+512-byte ring until it is read. The module must already be on a network
+-- NextZXOS's own Wi-Fi set-up keeps the network and its password -- so
+retroplat never sees either. `make check-zx-esp` (in `check-all`)
+compiles the transport on the host against a pretend ESP8266
+(`tests/zx_esp_host.c`): the dialogue, an echo, data in the middle of a
+send, a refused connection, no module, the far end closing. It has not
+met a real ESP8266. `tests/zx_serial.c` built with it has passed on
 the MiSTer's Next core against `tools/zx/serial_peer_tty.py` on that
 line: all 256 byte values each way at 9600, 115200, 57600, 38400 and
 19200. To repeat it, put the binary on the core's card with
@@ -238,13 +250,15 @@ MiSTer's `/dev/ttyS1`, and load the core. There is no emulator gate:
 ZEsarUX connects its Next's UART to a host device only from its menu.
 
 `make zx-next-ci` (`tools/zx/ci_zx_next.sh`) runs the demo built with
-`RP_ZX_NEXT` in ZEsarUX's Next (`--machine TBBlue`, started straight into
-its 48K ROM). It loads the program into memory over the remote protocol,
-starts it, reads the clipboard checks' result from memory, sends the same
-keys as `make zx-ci` as ZEsarUX key events, and keeps screenshots of the
-80-column screen in `build/zx-next/`. Files are not run there: ZEsarUX's
-Next does not boot esxDOS on a DivMMC, and NextZXOS answers the same calls
-`make zx-esxdos-ci` checks on a 48K.
+`RP_ZX_NEXT` and `ZX_FILES` under NextZXOS in ZEsarUX's Next
+(`--machine TBBlue`), from a copy of the NextZXOS card ZEsarUX ships
+(`tbblue.mmc`, or `TBBLUE_MMC`) with an autoexec that starts it
+(`tools/zx/mkautoexec.py`) and the firmware's video timing chosen. It
+reads from memory that the file and clipboard checks passed, that
+NextZXOS gave a page for saved screens and a screen kept and put back
+came back cell for cell, and that every key came back; then that the
+demo's file is on the card. Left is sent as Caps Shift + 5, since
+ZEsarUX gives its own Left key to the emulated joystick.
 
 `make zx-serial-ci` (`tools/zx/ci_zx_serial.sh`) runs `tests/zx_serial.c`
 in Fuse on a 48K with an Interface 1 whose RS-232 lines are two FIFOs,

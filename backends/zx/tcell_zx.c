@@ -22,7 +22,14 @@
    The cells kept here (g_ch, g_at) are the truth; the screen is drawn
    from them as each changes. */
 
+#ifdef RP_ZX_NEXT
+/* The Next keeps no copy of the characters: the tilemap holds each one
+   as it is, in its cell's first byte (0x4000, see "The Next" below). */
+#define CH(i) (((u8 *)0x4000u)[(u16)(i) << 1])
+#else
 static u8 g_ch[ZX_ROWS * ZX_COLS];
+#define CH(i) g_ch[i]
+#endif
 static u8 g_at[ZX_ROWS * ZX_COLS];
 static int g_cur_row = -1, g_cur_col = -1;
 static wp_bool g_cur_on = WP_FALSE;
@@ -157,8 +164,113 @@ static void draw_cell(int row, int col)
         ink = (u8)(paper | (ink & 0x08));   /* paper as ink, bright as it was */
         paper = (u8)(x & 0x07);
     }
-    t[0] = g_ch[i];
     t[1] = (u8)(((paper << 4) | ink) << 1);
+}
+
+/* -- Saved screens in the Next's own memory --
+
+   A whole screen of 80 columns is 3,840 bytes, too much for a program's
+   heap below 64K. Under NextZXOS the two keep slots go instead in one 8K
+   page of the Next's RAM, asked of NextZXOS (IDE_BANK, 0x01BD, through
+   esxDOS's M_P3DOS, rst 8 / 0x94, called the way z88dk's +zxn library
+   calls it), slot 0 at its start and slot 1 4K in. The page is put in the
+   CPU's view at 0x2000-0x3FFF (MMU slot 1, NextReg 0x51, over the ROM)
+   only while it is copied to or from, with interrupts off, and the ROM
+   put back. Without NextZXOS (rst 8 would land in the 48K ROM's error
+   handler, so it is not called unless the DivMMC automaps: NextReg 0x06
+   or 0x0A, bit 4), or if NextZXOS has no page to give, the slots come
+   from the heap as on any Spectrum. */
+
+#define KEEP_WINDOW ((u8 *)0x2000u)
+
+static u8 g_kpage;            /* the page, 0 for none */
+static u8 g_kused[2];         /* rows a slot holds */
+static u8 g_ide_e, g_ide_l, g_ide_ok;
+
+/* IDE_BANK with H = 0 (the Next's RAM), L = g_ide_l (1 allocate, 3
+   free) and E = g_ide_e (the page to free). Answers g_ide_ok and, on an
+   allocation, the page in g_ide_e. */
+static void ide_bank(void) __naked
+{
+#asm
+    push ix
+    exx
+    push bc
+    push de
+    push hl
+    exx
+    ld a,(_g_ide_e)
+    ld e,a
+    ld a,(_g_ide_l)
+    ld l,a
+    ld h,0
+    push hl
+    pop ix
+    exx
+    ld de,$01BD
+    ld c,7
+    rst 8
+    defb $94
+    ld a,0
+    jr nc,ide_bank_done
+    ld a,e
+    ld (_g_ide_e),a
+    ld a,1
+ide_bank_done:
+    ld (_g_ide_ok),a
+    exx
+    pop hl
+    pop de
+    pop bc
+    exx
+    pop ix
+    ret
+#endasm
+}
+
+static void kpage_alloc(void)
+{
+    g_kpage = 0;
+    if (!((nextreg_get(0x06) | nextreg_get(0x0A)) & 0x10)) return;
+    g_ide_l = 1;
+    g_ide_e = 0;
+    ide_bank();
+    /* Pages 0-15 are the 128K machine's own; NextZXOS hands out pages
+       above those, so anything else is not an answer to trust. */
+    if (g_ide_ok && g_ide_e >= 16 && g_ide_e != 0xFF) g_kpage = g_ide_e;
+}
+
+u8 tcell_zx_keep_page(void)
+{
+    return g_kpage;
+}
+
+static void kpage_free(void)
+{
+    if (g_kpage == 0) return;
+    g_ide_l = 3;
+    g_ide_e = g_kpage;
+    ide_bank();
+    g_kpage = 0;
+}
+
+static u8 g_kslot1;
+
+static void kpage_in(void)
+{
+#asm
+    di
+#endasm
+    g_kslot1 = nextreg_get(0x51);
+    nextreg(0x51, g_kpage);
+}
+
+static void kpage_out(void)
+{
+    nextreg(0x51, g_kslot1);
+#asm
+    ei
+#endasm
 }
 
 static void next_open(void)
@@ -202,10 +314,12 @@ static void next_open(void)
     nextreg(0x4A, 0x00);                 /* black where nothing is drawn */
     nextreg(0x68, (u8)(nextreg_get(0x68) | 0x80));   /* the ULA off */
     nextreg(0x6B, 0xC9);                 /* on, 80x32, attributes, text mode, over the ULA */
+    kpage_alloc();
 }
 
 static void next_close(void)
 {
+    kpage_free();
     nextreg(0x6B, 0x00);
     nextreg(0x68, (u8)(nextreg_get(0x68) & 0x7F));
     nextreg(0x07, g_saved_speed);
@@ -228,8 +342,8 @@ void tcell_put(int row, int col, u8 ch, u8 attr)
 
     if (row < 0 || row >= ZX_ROWS || col < 0 || col >= ZX_COLS) return;
     i = CELL(row, col);
-    if (g_ch[i] == ch && g_at[i] == attr) return;
-    g_ch[i] = ch;
+    if (CH(i) == ch && g_at[i] == attr) return;
+    CH(i) = ch;
     g_at[i] = attr;
     DRAW(row, col);
 }
@@ -243,7 +357,7 @@ u8 tcell_attr(int row, int col)
 void tcell_set_attr(int row, int col, u8 attr)
 {
     if (row < 0 || row >= ZX_ROWS || col < 0 || col >= ZX_COLS) return;
-    tcell_put(row, col, g_ch[CELL(row, col)], attr);
+    tcell_put(row, col, CH(CELL(row, col)), attr);
 }
 
 /* The caret is an underline: the cell's bottom row of pixels inverted. */
@@ -290,11 +404,23 @@ void tcell_keep(int slot, int top, int rows)
     if (rows > (int)keep_rows(slot)) rows = (int)keep_rows(slot);
     if (top + rows > ZX_ROWS) rows = ZX_ROWS - top;
     if (rows <= 0) return;
+#ifdef RP_ZX_NEXT
+    if (g_kpage != 0) {
+        u8 *k = KEEP_WINDOW + (slot ? 0x1000u : 0u);
+        n = (u16)rows * ZX_COLS;
+        from = CELL(top, 0);
+        kpage_in();
+        for (i = 0; i < n; i++) { k[i] = CH(from + i); k[n + i] = g_at[from + i]; }
+        kpage_out();
+        g_kused[slot] = (u8)rows;
+        return;
+    }
+#endif
     if (!keep_room(slot, (u16)rows)) return;
     n = (u16)rows * ZX_COLS;
     from = CELL(top, 0);
     for (i = 0; i < n; i++) {
-        g_keep[slot][i] = g_ch[from + i];
+        g_keep[slot][i] = CH(from + i);
         g_keep[slot][n + i] = g_at[from + i];
     }
 }
@@ -304,6 +430,28 @@ void tcell_back(int slot, int top, int rows)
     u16 n, i;
     int r, c;
 
+#ifdef RP_ZX_NEXT
+    if (g_kpage != 0) {
+        static u8 row_ch[ZX_COLS], row_at[ZX_COLS];
+        u8 *k = KEEP_WINDOW + (slot ? 0x1000u : 0u);
+        if (slot < 0 || slot > 1 || top < 0) return;
+        if (rows > (int)keep_rows(slot)) rows = (int)keep_rows(slot);
+        if (top + rows > ZX_ROWS) rows = ZX_ROWS - top;
+        if (rows <= 0 || rows > (int)g_kused[slot]) return;
+        n = (u16)rows * ZX_COLS;
+        for (r = 0; r < rows; r++) {
+            /* A row at a time, so interrupts are off only for a copy. */
+            kpage_in();
+            for (c = 0; c < ZX_COLS; c++) {
+                row_ch[c] = k[CELL(r, c)];
+                row_at[c] = k[n + CELL(r, c)];
+            }
+            kpage_out();
+            for (c = 0; c < ZX_COLS; c++) tcell_put(top + r, c, row_ch[c], row_at[c]);
+        }
+        return;
+    }
+#endif
     if (slot < 0 || slot > 1 || top < 0 || g_keep[slot] == NULL) return;
     if (rows > (int)keep_rows(slot)) rows = (int)keep_rows(slot);
     if (top + rows > ZX_ROWS) rows = ZX_ROWS - top;
@@ -323,7 +471,7 @@ wp_bool tcell_zx_open(void)
     u16 i;
     int k, r;
 
-    for (i = 0; i < (u16)(ZX_ROWS * ZX_COLS); i++) { g_ch[i] = ' '; g_at[i] = 0x07; }
+    for (i = 0; i < (u16)(ZX_ROWS * ZX_COLS); i++) { CH(i) = ' '; g_at[i] = 0x07; }
 #ifdef RP_ZX_NEXT
     WP_UNUSED(k);
     for (r = 0; r < ZX_ROWS; r++) {

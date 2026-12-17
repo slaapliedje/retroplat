@@ -36,7 +36,10 @@ Spectrum without writing the same backends again.
     backends/zx/         ZX Spectrum (48K, 128K, +2, +3): a 64-column text-cell
                          screen in its own 4x8 font, the keyboard, esxDOS
                          files (z88dk)
-    backends/textcell/   what DOS, Unix and the Spectrum share: the cell
+    backends/ql/         Sinclair QL (QDOS, Minerva): a 64-column text-cell
+                         screen in MODE 8, the keyboard, QDOS files, SER1
+                         and SER2 (C68, through xtc68)
+    backends/textcell/   what DOS, Unix, the Spectrum and the QL share: the cell
                          metrics, the dialogs, and tcell.h, the text-cell
                          screen each gives
     backends/x11/        X11 through Xlib: drawing and core-font metrics,
@@ -64,6 +67,7 @@ than one, which to use is the application's choice.
 | DOS | `dos` + `textcell` | its own text screen, dialogs in `textcell` | -- |
 | AMIX, Atari System V, terminal | `unix` + `textcell` | curses, dialogs in `textcell` | -- |
 | ZX Spectrum | `zx` + `textcell` | its own text screen, dialogs in `textcell` (RetroWP itself does not fit) | -- |
+| Sinclair QL | `ql` + `textcell` | its own text screen, dialogs in `textcell` | -- |
 | AMIX, Atari System V, any X | `unix` + `x11` + `motif` | **Motif**, its 1.1 API: Atari System V's own 1.1; amigaux's 2.3.8 on AMIX (and on ASV through apkg); Open Motif 2.3.8 on Linux | `x11` alone under **Athena** (Xaw) or **Open Look** (OLIT), which AMIX 2.1 as Commodore shipped it has instead of Motif |
 | Linux, Windows, macOS | `qt`, `win32` | none: RetroWP has no shell for these (on Linux it runs as the Motif or terminal version) | Qt; Win32 GDI |
 
@@ -117,6 +121,7 @@ makes it shareable.
     make check-dos      Open Watcom wcc
     make check-unix     this machine's cc and curses
     make check-zx       z88dk's zcc (ZX Spectrum)
+    make check-ql       xtc68's qcc and C68's runtime (Sinclair QL)
     make check-x11      this machine's cc and Xlib
     make check-motif    this machine's cc and Motif (with check-x11)
     make check-qt       Qt5 via pkg-config
@@ -287,6 +292,83 @@ The demo is about 39 KB, most of it the text-cell dialogs, the
 conformance checks and the screen code; z88dk's sccz80 makes large code
 from 32-bit arithmetic, so a program that is short of room on a 48K
 should keep `u32` out of its inner loops.
+
+## The Sinclair QL
+
+`backends/ql` is a QL backend for QDOS (and Minerva, which sQLux runs),
+built with **C68** through [xtc68](https://codeberg.org/stronnag/xtc68),
+its cross-compiler for POSIX hosts. xtc68 builds with meson; C68's headers
+and libraries are a separate download, its "runtime disk 1"
+(`424frun1.zip`, from the C68 page of the sinclairql.net archive), which
+xtc68's `sdk-install.sh` installs beside it. Two things to know:
+
+- C68's headers include `SYS/types.h` in capitals and the installer writes
+  `sys/`: on a case-sensitive file system, link `SYS` to `sys` in the
+  install's `include/`.
+- `qcc` finds its passes (`qcpp`, `c68`, `as68`, `qld`) on `PATH`. Put
+  xtc68's `bin/` there, or give the Makefile `XTC68=` (the install's
+  prefix).
+
+**The screen** is the QL's own, drawn straight into its memory in the
+8-colour mode (MODE 8, 256 x 256): 64 columns of 4-pixel cells in 25 rows
+of 10 lines, with the Spectrum backend's font, which has the box-drawing
+characters the QL's ROM font lacks. A 4-pixel cell is exactly one word of
+MODE 8's screen, and the QL's eight colours are the PC's eight base
+colours, so the seam's colours map one for one (a PC colour and its bright
+half are one colour here; text that would vanish is drawn black or white).
+`tcell_ql_open` switches the mode and `tcell_ql_close` puts the old one
+back.
+
+**Keys** come from a console channel whose cursor is turned on once, which
+gives it the keyboard, and then off, so QDOS never draws over a cell. The
+QL keyboard has no Home, End, Page Up or Down, Backspace or Delete, and its
+software uses the arrows instead: ALT+left and right are Home and End,
+SHIFT+up and down Page Up and Down, CTRL+left Backspace, CTRL+right
+Delete; SHIFT+F1-F5 are F6-F10, ALT with a key is Alt. The QL's own
+characters (the pound sign, accented letters, Greek letters, arrows) come
+through as Unicode. `tcell_ql.c`'s comment has the whole table. sQLux
+sends a PC's keys in the same way.
+
+**Files** are C68's stdio, which makes QDOS's calls: a name is QDOS's
+(`win1_letters_draft_txt`), and a name with no device is in the
+program's data directory.
+
+**The clock.** C68's `clock()` does not move while a job sleeps, and the
+QL's own clock counts whole seconds, so `system_ql.c` links a routine of
+four 68000 words onto QDOS's poll list, which counts frames (50 a second).
+It lives in the common heap, owned by job 0, so a program killed before
+it unlinks it leaves QDOS calling memory that is still there.
+
+**Serial.** `serial:ser1:9600` or `serial:ser2:...` (`aux` is SER1), with
+`:hard` for the port's handshake lines. QDOS sets one rate for both ports.
+The rates listed are 9600 down to 1200, which a stock QL receives
+reliably: its serial input goes through the keyboard processor (the
+8049), which loses bytes above 9600. A QL with the Hermes replacement
+does 19200; that is not detected. There is no TCP.
+
+**The gates.** `make ql-ci` (`tools/ql/ci_ql.sh`) builds `tests/ql_demo.c`
+and runs it in [sQLux](https://github.com/SinclairQL/sQLux) with no
+window, a host folder as `WIN1`. `tools/ql/qlctl.py` drives sQLux through
+its control channel (the one sQLux's own MCP tool uses: keys, memory and
+the screen), and the gate reads the demo's result from the QL's memory,
+found by an eight-byte signature the demo writes at run time. It checks:
+
+- the file, clipboard and clock checks;
+- that eleven keys come back as promised, including Backspace, Home,
+  Page Down and the pound sign;
+- that ESC ends the program;
+- that the file the demo wrote is on the host.
+
+`make ql-serial-ci` (`tools/ql/ci_ql_serial.sh`) runs `tests/ql_serial.c`
+with SER1 on one end of a pseudo-terminal pair (socat) and
+`tools/zx/serial_peer_tty.py` on the other. All 256 byte values go each
+way at 9600, 4800, 2400 and 1200, checked at both ends. A pty passes bytes
+at once, so this proves the data path, the rate changes and the raw
+channel, not the line's timing; that needs a QL and a cable. Set `SQLUX`
+to sQLux's binary if it is not on the path, with its `roms/` beside its
+`build/` (or `SQLUX_ROMS`).
+
+The demo is about 37 KB.
 
 ## The byte transport and TCP
 

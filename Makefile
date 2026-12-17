@@ -40,6 +40,10 @@ DOSCC        ?= $(DOS_TOOLROOT)/binl64/wcc
 DOS_ENV       = WATCOM=$(DOS_TOOLROOT) PATH=$(DOS_TOOLROOT)/binl64:$$PATH
 
 ZXCC ?= zcc
+# The QL: xtc68's qcc, which finds its passes on PATH; XTC68 names its
+# install (XTC68/bin/qcc) if that is not on PATH.
+XTC68 ?=
+QLPATH = $(if $(XTC68),PATH=$(XTC68)/bin:$$PATH,)
 
 # Relaxed rather than strict, and deliberately so: the native GEM, MUI,
 # Toolbox and BIOS headers these backends include are not -pedantic-clean,
@@ -70,7 +74,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx check-zx-esp zx-ci zx-esxdos-ci zx-next-ci zx-serial-ci zx-font check-x11 check-motif check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx check-zx-esp zx-ci zx-esxdos-ci zx-next-ci zx-serial-ci zx-font check-ql ql-ci ql-serial-ci check-x11 check-motif check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -219,6 +223,24 @@ check-zx-esp:
 zx-ci:
 	@tools/zx/ci_zx.sh
 
+# The Sinclair QL (backends/ql) with C68, against the seam's headers only.
+check-ql:
+	@mkdir -p $(BUILD)/ql/obj
+	@for f in $(PORTABLE_SRC) backends/textcell/*.c backends/ql/*.c; do \
+		( cd $(BUILD)/ql/obj && $(QLPATH) qcc -O -I$(CURDIR)/include -I$(CURDIR)/backends/textcell \
+			-I$(CURDIR)/backends/zx -I$(CURDIR)/backends/ql \
+			-c $(CURDIR)/$$f -o `basename $$f .c`.o ) || exit 1; \
+	done
+	@echo "check-ql: Sinclair QL backend (with backends/textcell), C68"
+
+# The QL demo in sQLux (SQLUX names it if not on PATH), and its serial
+# link through a pseudo-terminal pair.
+ql-ci:
+	@XTC68=$(XTC68) tools/ql/ci_ql.sh
+
+ql-serial-ci:
+	@XTC68=$(XTC68) tools/ql/ci_ql_serial.sh
+
 # The file checks under the real esxDOS, in ZEsarUX: ESXDOS_KIT names the
 # unpacked esxDOS 0.8.9 release, ZESARUX the emulator if not on PATH.
 zx-esxdos-ci:
@@ -277,6 +299,7 @@ check-all: check
 	@test -x $(DOSCC) && $(MAKE) check-dos || echo "-- no DOS toolchain, skipped"
 	@echo '#include <curses.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-unix || echo "-- no curses, skipped"
 	@command -v $(ZXCC) >/dev/null 2>&1 && $(MAKE) check-zx || echo "-- no z88dk, skipped"
+	@( $(QLPATH) command -v qcc ) >/dev/null 2>&1 && $(MAKE) check-ql || echo "-- no xtc68 (qcc), skipped"
 	@echo '#include <X11/Xlib.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-x11 || echo "-- no Xlib headers, skipped"
 	@echo '#include <Xm/Xm.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-motif || echo "-- no Motif headers, skipped"
 	@test -x $(IIX) && $(MAKE) check-iigs || echo "-- no ORCA/C (Golden Gate iix), skipped"

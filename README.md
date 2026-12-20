@@ -368,6 +368,19 @@ channel, not the line's timing; that needs a QL and a cable. Set `SQLUX`
 to sQLux's binary if it is not on the path, with its `roms/` beside its
 `build/` (or `SQLUX_ROMS`).
 
+`make ql-mame-ci` (`tools/ql/ci_ql_mame.sh`) is a second opinion on a
+more exact machine: MAME's `ql` with the original JS ROM and a Trump
+Card 256K. It builds the demo for `flp1_`, writes it to a QDOS floppy
+image with [qltools](https://codeberg.org/stronnag/qltools), and a Lua
+script types `EXEC_W`, reads the same result block, presses ENTER for
+the dialog and ESC on the keyboard matrix (MAME's typing helper sends
+character 27 as SHIFT+ESC). It checks the file, clipboard and clock
+checks, that ESC ends the program, and that the demo's file is on the
+floppy. It runs in a private Xvfb, since MAME's snapshots are black with
+`-video none`, and takes about ten seconds. `MAME`, `QLTOOLS` and
+`MAME_ROMS` (default `~/.mame/roms`, needing `ql` and `ql_trump256`) name
+the tools. MAME's Trump Card 768K never starts.
+
 The demo is about 37 KB.
 
 ## The byte transport and TCP

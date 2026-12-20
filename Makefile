@@ -74,7 +74,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx check-zx-esp zx-ci zx-esxdos-ci zx-next-ci zx-serial-ci zx-font check-ql ql-ci ql-serial-ci check-x11 check-motif check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx check-zx-esp zx-ci zx-esxdos-ci zx-next-ci zx-serial-ci zx-font check-ql ql-ci ql-serial-ci ql-mame-ci check-x11 check-motif check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -240,6 +240,11 @@ ql-ci:
 
 ql-serial-ci:
 	@XTC68=$(XTC68) tools/ql/ci_ql_serial.sh
+
+# The same demo in MAME's QL (JS ROM, Trump Card 256K, a floppy made with
+# qltools): MAME, QLTOOLS and MAME_ROMS name them if not on PATH / ~/.mame/roms.
+ql-mame-ci:
+	@XTC68=$(XTC68) tools/ql/ci_ql_mame.sh
 
 # The file checks under the real esxDOS, in ZEsarUX: ESXDOS_KIT names the
 # unpacked esxDOS 0.8.9 release, ZESARUX the emulator if not on PATH.

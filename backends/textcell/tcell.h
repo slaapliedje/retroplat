@@ -74,7 +74,8 @@ u8   tcell_attr(int row, int col);
 void tcell_set_attr(int row, int col, u8 attr);
 
 /* The text cursor at a cell; a row at or past tcell_rows() puts it out
-   of sight. Hidden and shown again around a dialog with its shape kept. */
+   of sight. Shown from the start; hidden and shown again around a
+   dialog with its shape kept. */
 void tcell_cursor(int row, int col);
 void tcell_cursor_show(wp_bool show);
 

@@ -123,7 +123,7 @@ wp_bool tcell_ql_open(void)
     sd_curs(g_con, -1);
     for (k = 0; k < QL_ROWS * QL_COLS; k++) { g_ch[k] = ' '; g_at[k] = 0x07; }
     g_tab_fg = g_tab_bg = 0xFF;
-    g_cur_on = WP_FALSE;
+    g_cur_on = WP_TRUE;                 /* shown from the start (tcell.h) */
     g_open = WP_TRUE;
     return WP_TRUE;
 }

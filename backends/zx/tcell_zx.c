@@ -32,7 +32,7 @@ static u8 g_ch[ZX_ROWS * ZX_COLS];
 #endif
 static u8 g_at[ZX_ROWS * ZX_COLS];
 static int g_cur_row = -1, g_cur_col = -1;
-static wp_bool g_cur_on = WP_FALSE;
+static wp_bool g_cur_on = WP_TRUE;     /* shown from the start (tcell.h) */
 static u8 *g_keep[2];
 static u16 g_keep_cap[2];
 

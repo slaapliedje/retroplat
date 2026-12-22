@@ -486,14 +486,14 @@ wp_status plat_draw_polyline(plat_gc *gc, const i32 *xy, u16 n, i32 width,
    constraints shape this (see docs/atari-platform.md and this
    milestone's own research):
 
-   (1) An MFDB source form in "device-specific" format (fd_stand=0) must
-   be genuine word-interleaved ST bitplanes -- NOT the packed-nibble-
-   per-byte chunky format the wire protocol/gateway actually produce
-   (docs/formats/offload-protocol.md's OFFLOAD_IMAGE section) -- so
-   every pixel is unpacked and re-planed into a scratch buffer here.
-   Standard ST convention: within each 16-pixel word group, bit 15 is
-   the LEFTMOST pixel; plane N holds bit N of each pixel's color index
-   (plane 0 = LSB).
+   (1) The picture arrives as packed nibbles (docs/formats/offload-
+   protocol.md's OFFLOAD_IMAGE). It is drawn as one 1-plane mask per
+   colour, each through vrt_cpyfm in that colour's pen. A 1-plane MFDB
+   reads the same in every VDI and every screen mode -- ST planes, a
+   Falcon's or a graphics card's chunky or true-colour screen -- where a
+   multi-plane device-format MFDB is only right on the ST's own
+   interleaved planes (it was until 2026-12-20, and would have drawn
+   garbage on an ATW800 or a Falcon in 256 colours).
 
    (2) The ST's palette is a small, GLOBAL, hardware-indexed table
    (vs_color reprograms real palette registers by index) -- unlike
@@ -523,8 +523,8 @@ wp_status plat_draw_image(plat_gc *gc, i32 x, i32 y, i32 w, i32 h,
     u8 pen_for[16];
     u8 i;
     i32 px, py;
-    u16 *planebuf;
-    u32 planebuf_words, row_words, src_row_bytes;
+    u16 *mask;
+    u32 mask_words, src_row_bytes;
     MFDB src_mfdb, dst_mfdb;
     short pxy[8];
 
@@ -549,46 +549,24 @@ wp_status plat_draw_image(plat_gc *gc, i32 x, i32 y, i32 w, i32 h,
     }
     atari_palette_taken(2, (short)palette_count);
 
+    /* One 1-plane mask per colour, each drawn transparently in its pen:
+       a 1-plane MFDB means the same to every VDI in every mode, where a
+       multi-plane one in device format is the ST's interleaved planes and
+       nothing else -- a graphics card's chunky or true-colour screen read
+       it as garbage. */
     wdwidth = (src_width_px + 15) / 16;
-    row_words = (u32)wdwidth * (u32)nplanes;
-    planebuf_words = row_words * (u32)src_height_px;
-    planebuf = (u16 *)mem_alloc(planebuf_words * (u32)sizeof(u16));
-    if (planebuf == NULL) return WP_NOMEM;
-    memset(planebuf, 0, planebuf_words * (u32)sizeof(u16));
-
+    mask_words = (u32)wdwidth * (u32)src_height_px;
+    mask = (u16 *)mem_alloc(mask_words * (u32)sizeof(u16));
+    if (mask == NULL) return WP_NOMEM;
     src_row_bytes = ((u32)src_width_px + 1u) / 2u;
-    for (py = 0; py < src_height_px; py++) {
-        const u8 *src_row = pixels + (u32)py * src_row_bytes;
-        u16 *plane_row = planebuf + (u32)py * row_words;
-
-        for (px = 0; px < src_width_px; px++) {
-            u8 byte = src_row[px / 2];
-            u8 nibble = (u8)((px % 2 == 0) ? (byte >> 4) : (byte & 0x0F));
-            u8 pen;
-            i32 word_idx = px / 16;
-            i32 bit_idx = 15 - (px % 16);
-            i32 plane;
-
-            if (nibble >= palette_count) nibble = 0;
-            pen = pen_for[nibble];
-
-            for (plane = 0; plane < nplanes; plane++) {
-                if (pen & (1 << plane)) {
-                    u16 *w_ptr = &plane_row[(u32)word_idx * (u32)nplanes + (u32)plane];
-                    *w_ptr = (u16)(*w_ptr | (1u << bit_idx));
-                }
-            }
-        }
-    }
 
     memset(&src_mfdb, 0, sizeof(src_mfdb));
-    MFDB_SET_ADDR(src_mfdb, planebuf);
-    src_mfdb.fd_w = (short)src_width_px;
+    MFDB_SET_ADDR(src_mfdb, mask);
+    src_mfdb.fd_w = (short)(wdwidth * 16);
     src_mfdb.fd_h = (short)src_height_px;
     src_mfdb.fd_wdwidth = (short)wdwidth;
     src_mfdb.fd_stand = 0;
-    src_mfdb.fd_nplanes = (short)nplanes;
-
+    src_mfdb.fd_nplanes = 1;
     memset(&dst_mfdb, 0, sizeof(dst_mfdb)); /* fd_addr=0 -> real screen, VDI fills in the rest */
 
     pxy[0] = 0;
@@ -600,9 +578,34 @@ wp_status plat_draw_image(plat_gc *gc, i32 x, i32 y, i32 w, i32 h,
     pxy[6] = (short)(x + w - 1);
     pxy[7] = (short)(y + h - 1);
 
-    vro_cpyfm(agc->vdi, S_ONLY, pxy, &src_mfdb, &dst_mfdb);
+    for (i = 0; i < palette_count; i++) {
+        wp_bool any = WP_FALSE;
+        short colors2[2];
 
-    mem_free(planebuf);
+        memset(mask, 0, mask_words * (u32)sizeof(u16));
+        for (py = 0; py < src_height_px; py++) {
+            const u8 *src_row = pixels + (u32)py * src_row_bytes;
+            u8 *mask_row = (u8 *)mask + (u32)py * (u32)wdwidth * 2u;
+
+            for (px = 0; px < src_width_px; px++) {
+                u8 byte = src_row[px / 2];
+                u8 nibble = (u8)((px % 2 == 0) ? (byte >> 4) : (byte & 0x0F));
+
+                if (nibble >= palette_count) nibble = 0;
+                if (nibble != i) continue;
+                /* Bytes, not words: the leftmost pixel is bit 7 of the
+                   first byte whatever the CPU's byte order. */
+                mask_row[px / 8] = (u8)(mask_row[px / 8] | (0x80u >> (px % 8)));
+                any = WP_TRUE;
+            }
+        }
+        if (!any) continue;
+        colors2[0] = (short)pen_for[i];
+        colors2[1] = 0;
+        vrt_cpyfm(agc->vdi, MD_TRANS, pxy, &src_mfdb, &dst_mfdb, colors2);
+    }
+
+    mem_free(mask);
     return WP_OK;
 }
 

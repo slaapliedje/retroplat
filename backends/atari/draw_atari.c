@@ -509,10 +509,81 @@ wp_status plat_draw_polyline(plat_gc *gc, const i32 *xy, u16 n, i32 width,
    for DPI) rather than assumed -- do_insert_image already sized its
    OFFLOAD_IMAGE request against this same real budget. A genuinely
    mono (2-color) screen has no spare pen at all once 0/1 are reserved,
-   so this honestly fails (WP_ERR) rather than corrupting the two
-   existing text colors -- the caller already falls back to a solid
-   palette[0] rect in that case, the same allowance a missing/unreadable
-   cache file already gets. */
+   so there the picture is dithered to black and white instead
+   (draw_image_mono, above). */
+/* A picture with more colours than the screen has pens to spare (none on a
+   two-colour screen, two in ST Medium): dithered to black and white instead, as the Mac draws its pictures -- a 4x4 ordered
+   (Bayer) pattern over each colour's brightness, the black pixels drawn as
+   one mask in pen 1 and the white left as the page. Until 2026-12-23 a
+   mono ST drew only the picture's frame, which is every picture on the
+   1MB baseline machine with an SM124, and in Medium only the pixels in
+   the picture's first two colours. */
+static wp_status draw_image_mono(atari_gc *agc, i32 x, i32 y, i32 w, i32 h,
+                                 const u8 *pixels, i32 src_width_px, i32 src_height_px,
+                                 const u8 palette[][3], u8 palette_count)
+{
+    static const u8 k_bayer[4][4] = {
+        {  0,  8,  2, 10 }, { 12,  4, 14,  6 }, {  3, 11,  1,  9 }, { 15,  7, 13,  5 }
+    };
+    u8 level[16];   /* 0 black .. 16 white, per palette entry */
+    i32 wdwidth, px, py;
+    u32 mask_words, src_row_bytes;
+    u16 *mask;
+    wp_bool any = WP_FALSE;
+    MFDB src_mfdb, dst_mfdb;
+    short pxy[8], pens[2];
+    u8 i;
+
+    for (i = 0; i < palette_count; i++) {
+        u32 lum = ((u32)palette[i][0] * 30u + (u32)palette[i][1] * 59u + (u32)palette[i][2] * 11u) / 100u;
+        level[i] = (u8)((lum * 16u + 127u) / 255u);
+    }
+    wdwidth = (src_width_px + 15) / 16;
+    mask_words = (u32)wdwidth * (u32)src_height_px;
+    mask = (u16 *)mem_alloc(mask_words * (u32)sizeof(u16));
+    if (mask == NULL) return WP_NOMEM;
+    memset(mask, 0, mask_words * (u32)sizeof(u16));
+    src_row_bytes = ((u32)src_width_px + 1u) / 2u;
+
+    for (py = 0; py < src_height_px; py++) {
+        const u8 *src_row = pixels + (u32)py * src_row_bytes;
+        u8 *mask_row = (u8 *)mask + (u32)py * (u32)wdwidth * 2u;
+
+        for (px = 0; px < src_width_px; px++) {
+            u8 byte = src_row[px / 2];
+            u8 nibble = (u8)((px % 2 == 0) ? (byte >> 4) : (byte & 0x0F));
+
+            if (nibble >= palette_count) nibble = 0;
+            if (level[nibble] > k_bayer[py & 3][px & 3]) continue;   /* light enough: page */
+            mask_row[px / 8] = (u8)(mask_row[px / 8] | (0x80u >> (px % 8)));
+            any = WP_TRUE;
+        }
+    }
+    if (any) {
+        memset(&src_mfdb, 0, sizeof(src_mfdb));
+        MFDB_SET_ADDR(src_mfdb, mask);
+        src_mfdb.fd_w = (short)(wdwidth * 16);
+        src_mfdb.fd_h = (short)src_height_px;
+        src_mfdb.fd_wdwidth = (short)wdwidth;
+        src_mfdb.fd_stand = 0;
+        src_mfdb.fd_nplanes = 1;
+        memset(&dst_mfdb, 0, sizeof(dst_mfdb));
+        pxy[0] = 0;
+        pxy[1] = 0;
+        pxy[2] = (short)(src_width_px - 1);
+        pxy[3] = (short)(src_height_px - 1);
+        pxy[4] = (short)x;
+        pxy[5] = (short)y;
+        pxy[6] = (short)(x + w - 1);
+        pxy[7] = (short)(y + h - 1);
+        pens[0] = 1;   /* G_BLACK */
+        pens[1] = 0;
+        vrt_cpyfm(agc->vdi, MD_TRANS, pxy, &src_mfdb, &dst_mfdb, pens);
+    }
+    mem_free(mask);
+    return WP_OK;
+}
+
 wp_status plat_draw_image(plat_gc *gc, i32 x, i32 y, i32 w, i32 h,
                            const u8 *pixels, i32 src_width_px, i32 src_height_px,
                            const u8 palette[][3], u8 palette_count)
@@ -535,9 +606,14 @@ wp_status plat_draw_image(plat_gc *gc, i32 x, i32 y, i32 w, i32 h,
     colors = atari_screen_max_colors();
     nplanes = 0;
     while ((1L << nplanes) < colors && nplanes < 8) nplanes++;
-    if (nplanes < 2) return WP_ERR; /* mono: no spare pen once 0/1 reserved */
-
-    if ((i32)palette_count > colors - 2) palette_count = (u8)(colors - 2);
+    /* Fewer spare pens than the picture has colours -- none on a mono
+       screen, two in ST Medium: dither to black and white. Cutting the
+       palette short instead drew every colour past the pens as entry 0,
+       which left a 16-colour picture in Medium as its outline alone. */
+    if (nplanes < 2 || (i32)palette_count > colors - 2) {
+        return draw_image_mono(agc, x, y, w, h, pixels, src_width_px, src_height_px,
+                               palette, palette_count);
+    }
 
     for (i = 0; i < palette_count; i++) {
         short rgb[3];

@@ -18,5 +18,9 @@ void mem_host_reset_counters(void);
    mem_realloc that is asked to grow or move) succeed and every one after
    them fails, until mem_host_fail_after(-1). 0 fails the very next. */
 void mem_host_fail_after(i32 n);
+/* A ceiling on one block, as DOS's 64 KB: a request (mem_alloc, or
+   mem_realloc to a new size) of more than n bytes fails, and smaller
+   ones go on succeeding. 0 for none, the default. */
+void mem_host_max_block(u32 n);
 
 #endif /* WP_MEM_HOST_H */

@@ -18,6 +18,12 @@
 #
 # MAME draws nothing into its snapshots with -video none, so it runs in a
 # private Xvfb. Its Trump Card 768K never starts; the 256K one does.
+# The emulators draw on this gate's own Xvfb: SDL prefers Wayland when the
+# session has one, and then MAME opens on the desktop, unseen, and idles
+# until the timeout (2026-12-22).
+unset WAYLAND_DISPLAY
+export SDL_VIDEODRIVER=x11
+
 set -u
 here=$(cd "$(dirname "$0")/../.." && pwd)
 out=$here/build/ql-mame

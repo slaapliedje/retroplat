@@ -9,6 +9,12 @@
 # timing; that needs a real QL and cable.
 #
 #   tools/ql/ci_ql_serial.sh   (as ci_ql.sh, and socat)
+# The emulators draw on this gate's own Xvfb: SDL prefers Wayland when the
+# session has one, and then MAME opens on the desktop, unseen, and idles
+# until the timeout (2026-12-22).
+unset WAYLAND_DISPLAY
+export SDL_VIDEODRIVER=x11
+
 set -u
 here=$(cd "$(dirname "$0")/../.." && pwd)
 out=$here/build/ql

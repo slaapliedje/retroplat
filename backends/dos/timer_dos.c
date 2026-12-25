@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 #include <time.h>
+#include <dos.h>
 #include "platform.h"
 
 /* Open Watcom's own DOS libc clock() is driven by the BIOS system tick
@@ -39,4 +40,24 @@ void plat_sleep_ms(u32 ms)
            currently calls this with a large ms), matching timer_atari.c's
            own identical reasoning. */
     }
+}
+
+/* INT 21h 2Ah and 2Ch, through Watcom's _dos_getdate and _dos_gettime:
+   the clock DOS keeps, local time, no zone. */
+wp_status plat_clock_now(plat_datetime *out)
+{
+    struct dosdate_t d;
+    struct dostime_t t;
+
+    if (out == NULL) return WP_ERR;
+    _dos_getdate(&d);
+    _dos_gettime(&t);
+    out->year = (u16)d.year;
+    out->month = (u8)d.month;
+    out->day = (u8)d.day;
+    out->hour = (u8)t.hour;
+    out->minute = (u8)t.minute;
+    out->second = (u8)t.second;
+    out->_pad = 0;
+    return WP_OK;
 }

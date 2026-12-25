@@ -4,6 +4,7 @@
 #include <limits.h>
 #include <poll.h>
 #include <unistd.h>
+#include <time.h>
 #include "platform.h"
 
 /* SVR4.0 has no clock_gettime. times() counts clock ticks since some past
@@ -26,4 +27,23 @@ u32 plat_ticks_ms(void)
 void plat_sleep_ms(u32 ms)
 {
     (void)poll(NULL, 0, (int)ms);
+}
+
+wp_status plat_clock_now(plat_datetime *out)
+{
+    time_t t;
+    struct tm *tm;
+
+    if (out == NULL) return WP_ERR;
+    t = time((time_t *)0);
+    tm = localtime(&t);
+    if (tm == NULL) return WP_UNSUPPORTED;
+    out->year = (u16)(tm->tm_year + 1900);
+    out->month = (u8)(tm->tm_mon + 1);
+    out->day = (u8)tm->tm_mday;
+    out->hour = (u8)tm->tm_hour;
+    out->minute = (u8)tm->tm_min;
+    out->second = (u8)(tm->tm_sec > 59 ? 59 : tm->tm_sec);
+    out->_pad = 0;
+    return WP_OK;
 }

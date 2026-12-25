@@ -25,3 +25,19 @@ void plat_sleep_ms(u32 ms)
 {
     Sleep((DWORD)ms);
 }
+
+wp_status plat_clock_now(plat_datetime *out)
+{
+    SYSTEMTIME st;
+
+    if (out == NULL) return WP_ERR;
+    GetLocalTime(&st);
+    out->year = (u16)st.wYear;
+    out->month = (u8)st.wMonth;
+    out->day = (u8)st.wDay;
+    out->hour = (u8)st.wHour;
+    out->minute = (u8)st.wMinute;
+    out->second = (u8)st.wSecond;
+    out->_pad = 0;
+    return WP_OK;
+}

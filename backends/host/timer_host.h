@@ -11,4 +11,9 @@
    goes wrong. 0 restores the real clock. */
 void timer_host_set_bias(u32 bias);
 
+/* Host backend only, for tests: plat_clock_now answers *fixed from now
+   on (a year of 0 makes it answer WP_UNSUPPORTED, as a machine with no
+   clock does); NULL goes back to the real clock. */
+void timer_host_set_clock(const void *fixed);
+
 #endif

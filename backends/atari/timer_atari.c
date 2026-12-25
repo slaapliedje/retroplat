@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 #include <time.h>
+#include <osbind.h>
 #include "platform.h"
 
 /* mintlib's clock() reads the ST's 200Hz system tick. Integer math only
@@ -40,4 +41,25 @@ void plat_sleep_ms(u32 ms)
            and a spin that never calls it starves the accessories for the
            whole span -- hence timer_gem4xe.c rather than an #ifdef. */
     }
+}
+
+/* GEMDOS Tgetdate (0x2A) and Tgettime (0x2C): the date as year-1980 in
+   bits 15-9, month 8-5, day 4-0; the time as hours 15-11, minutes 10-5
+   and seconds/2 in 4-0. */
+wp_status plat_clock_now(plat_datetime *out)
+{
+    u16 d, t;
+
+    if (out == NULL) return WP_ERR;
+    d = (u16)Tgetdate();
+    t = (u16)Tgettime();
+    out->year = (u16)(1980u + ((d >> 9) & 0x7Fu));
+    out->month = (u8)((d >> 5) & 0x0Fu);
+    out->day = (u8)(d & 0x1Fu);
+    out->hour = (u8)((t >> 11) & 0x1Fu);
+    out->minute = (u8)((t >> 5) & 0x3Fu);
+    out->second = (u8)((t & 0x1Fu) * 2u);
+    out->_pad = 0;
+    if (out->month < 1 || out->month > 12 || out->day < 1) return WP_UNSUPPORTED;
+    return WP_OK;
 }

@@ -133,3 +133,42 @@ wp_bool plat_clipboard_has_text(void)
 {
     return g_clip_has;
 }
+
+/* Days since 1970-01-01 to a date (Howard Hinnant's civil_from_days, in
+   32-bit integers: good from 1970 to well past 2100). */
+static void days_to_date(i32 z, plat_datetime *out)
+{
+    i32 era, doe, yoe, y, doy, mp, d, m;
+
+    z += 719468L;
+    era = (z >= 0 ? z : z - 146096L) / 146097L;
+    doe = z - era * 146097L;
+    yoe = (doe - doe / 1460L + doe / 36524L - doe / 146096L) / 365L;
+    y = yoe + era * 400L;
+    doy = doe - (365L * yoe + yoe / 4L - yoe / 100L);
+    mp = (5L * doy + 2L) / 153L;
+    d = doy - (153L * mp + 2L) / 5L + 1L;
+    m = mp < 10L ? mp + 3L : mp - 9L;
+    out->year = (u16)(y + (m <= 2L ? 1L : 0L));
+    out->month = (u8)m;
+    out->day = (u8)d;
+}
+
+/* QDOS's clock, MT.RCLCK: seconds since 1961-01-01, local time. 1961 to
+   1970 is 3287 days. A QL whose clock was never set says 1961: shown as
+   it is. */
+wp_status plat_clock_now(plat_datetime *out)
+{
+    u32 s, days, rest;
+
+    if (out == NULL) return WP_ERR;
+    s = (u32)mt_rclck();
+    days = s / 86400UL;
+    rest = s % 86400UL;
+    days_to_date((i32)days - 3287L, out);
+    out->hour = (u8)(rest / 3600UL);
+    out->minute = (u8)((rest / 60UL) % 60UL);
+    out->second = (u8)(rest % 60UL);
+    out->_pad = 0;
+    return WP_OK;
+}

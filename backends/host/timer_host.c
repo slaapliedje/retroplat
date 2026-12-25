@@ -28,3 +28,37 @@ void plat_sleep_ms(u32 ms)
     ts.tv_nsec = (long)((ms % 1000u) * 1000000L);
     nanosleep(&ts, NULL);
 }
+
+static plat_datetime g_fixed;
+static wp_bool g_clock_fixed = WP_FALSE;
+
+void timer_host_set_clock(const void *fixed)
+{
+    if (fixed == NULL) { g_clock_fixed = WP_FALSE; return; }
+    g_fixed = *(const plat_datetime *)fixed;
+    g_clock_fixed = WP_TRUE;
+}
+
+wp_status plat_clock_now(plat_datetime *out)
+{
+    time_t t;
+    struct tm *tm;
+
+    if (out == NULL) return WP_ERR;
+    if (g_clock_fixed) {
+        if (g_fixed.year == 0) return WP_UNSUPPORTED;
+        *out = g_fixed;
+        return WP_OK;
+    }
+    t = time(NULL);
+    tm = localtime(&t);
+    if (tm == NULL) return WP_UNSUPPORTED;
+    out->year = (u16)(tm->tm_year + 1900);
+    out->month = (u8)(tm->tm_mon + 1);
+    out->day = (u8)tm->tm_mday;
+    out->hour = (u8)tm->tm_hour;
+    out->minute = (u8)tm->tm_min;
+    out->second = (u8)(tm->tm_sec > 59 ? 59 : tm->tm_sec);
+    out->_pad = 0;
+    return WP_OK;
+}

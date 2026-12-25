@@ -15,5 +15,8 @@ typedef void (*rp_conformance_report)(const char *what);
 
 u32 rp_conformance_files(const char *dir, rp_conformance_report report);
 u32 rp_conformance_clipboard(rp_conformance_report report);
+/* plat_clock_now: WP_UNSUPPORTED, or a date and time in range. Not that
+   it is right -- nothing here knows the date. */
+u32 rp_conformance_clock(rp_conformance_report report);
 
 #endif

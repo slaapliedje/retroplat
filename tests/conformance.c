@@ -119,3 +119,22 @@ u32 rp_conformance_clipboard(rp_conformance_report report)
           "clipboard: get it back");
     return fails;
 }
+
+u32 rp_conformance_clock(rp_conformance_report report)
+{
+    plat_datetime t;
+    wp_status st;
+    u32 fails = 0;
+
+    t.year = 0;
+    st = plat_clock_now(&t);
+    CHECK(st == WP_OK || st == WP_UNSUPPORTED, "clock: WP_OK or WP_UNSUPPORTED");
+    if (st == WP_OK) {
+        CHECK(t.year >= 1900 && t.year <= 2200, "clock: a year");
+        CHECK(t.month >= 1 && t.month <= 12, "clock: a month");
+        CHECK(t.day >= 1 && t.day <= 31, "clock: a day");
+        CHECK(t.hour <= 23 && t.minute <= 59 && t.second <= 59, "clock: a time of day");
+    }
+    CHECK(plat_clock_now((plat_datetime *)0) == WP_ERR, "clock: NULL is WP_ERR");
+    return fails;
+}

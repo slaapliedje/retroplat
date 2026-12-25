@@ -6,7 +6,7 @@ machines, so that more than one
 program can target an Atari ST, an Amiga, a Mac Classic, DOS or a ZX
 Spectrum without writing the same backends again.
 
-    include/platform.h   the seam: memory, file I/O, clipboard, timer, font
+    include/platform.h   the seam: memory, file I/O, clipboard, timer, clock, font
                          metrics, text and rect drawing, images, windows,
                          dialogs, a byte transport, native<->UTF-8 conversion
     include/types.h      fixed-width types, status enum

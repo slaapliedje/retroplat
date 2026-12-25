@@ -247,6 +247,7 @@ int main(void)
     }
 #endif
     (void)rp_conformance_clipboard(report);
+    (void)rp_conformance_clock(report);
 
     {
         char *p = line;

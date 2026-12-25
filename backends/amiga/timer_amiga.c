@@ -50,3 +50,42 @@ void plat_sleep_ms(u32 ms)
 {
     Delay((LONG)(ms * (u32)TICKS_PER_SECOND / 1000UL));
 }
+
+/* Days since 1970-01-01 to a date (Howard Hinnant's civil_from_days, in
+   32-bit integers: good from 1970 to well past 2100). */
+static void days_to_date(i32 z, plat_datetime *out)
+{
+    i32 era, doe, yoe, y, doy, mp, d, m;
+
+    z += 719468L;
+    era = (z >= 0 ? z : z - 146096L) / 146097L;
+    doe = z - era * 146097L;
+    yoe = (doe - doe / 1460L + doe / 36524L - doe / 146096L) / 365L;
+    y = yoe + era * 400L;
+    doy = doe - (365L * yoe + yoe / 4L - yoe / 100L);
+    mp = (5L * doy + 2L) / 153L;
+    d = doy - (153L * mp + 2L) / 5L + 1L;
+    m = mp < 10L ? mp + 3L : mp - 9L;
+    out->year = (u16)(y + (m <= 2L ? 1L : 0L));
+    out->month = (u8)m;
+    out->day = (u8)d;
+}
+
+/* AmigaDOS's DateStamp: days since 1978-01-01, minutes since midnight
+   and 50ths of a second -- local time, as Prefs set it. */
+wp_status plat_clock_now(plat_datetime *out)
+{
+    struct DateStamp ds;
+    u32 mins;
+
+    if (out == NULL) return WP_ERR;
+    DateStamp(&ds);
+    days_to_date((i32)ds.ds_Days + 2922L, out);   /* 1978-01-01 is day 2922 */
+    mins = (u32)ds.ds_Minute;
+    out->hour = (u8)(mins / 60u);
+    out->minute = (u8)(mins % 60u);
+    out->second = (u8)((u32)ds.ds_Tick / (u32)TICKS_PER_SECOND);
+    if (out->second > 59) out->second = 59;
+    out->_pad = 0;
+    return WP_OK;
+}

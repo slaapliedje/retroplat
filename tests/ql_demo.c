@@ -214,6 +214,7 @@ int main(void)
         }
     }
     (void)rp_conformance_clipboard(report);
+    (void)rp_conformance_clock(report);
     /* The clock: a second asleep reads as a second (the frame counter on
        QDOS's poll list, which keeps going while the job sleeps). */
     {

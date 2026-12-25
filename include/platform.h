@@ -121,6 +121,25 @@ void plat_sleep_ms(u32 ms);
 #define PLAT_TICKS_SINCE(start)       ((u32)(plat_ticks_ms() - (u32)(start)))
 #define PLAT_TICKS_PASSED(start, ms)  (PLAT_TICKS_SINCE(start) >= (u32)(ms))
 
+/* The wall clock: the machine's own local date and time, as its owner set
+   it (no time zones: an ST, a DOS PC or a QL keeps local time and nothing
+   else). WP_UNSUPPORTED where the machine has no clock to ask (a ZX
+   Spectrum); a clock never set (an ST without a battery says 1980 or
+   1985) answers what it says, and the caller may show it. Unlike
+   plat_ticks_ms this can go back -- the owner may set it -- so nothing is
+   ever timed by it. */
+typedef struct {
+    u16 year;      /* e.g. 1992 */
+    u8  month;     /* 1-12 */
+    u8  day;       /* 1-31 */
+    u8  hour;      /* 0-23 */
+    u8  minute;    /* 0-59 */
+    u8  second;    /* 0-59 (a DOS or GEMDOS clock keeps even seconds only) */
+    u8  _pad;
+} plat_datetime;
+
+wp_status plat_clock_now(plat_datetime *out);
+
 
 /* ------------------------------------------------------------------ */
 /* Text metrics (CLAUDE.md rule 4: layout code reaches font metrics     */

@@ -95,3 +95,11 @@ wp_bool plat_clipboard_has_text(void)
 {
     return g_clip_has;
 }
+
+/* A Spectrum has no clock to ask. (The Next has one, behind NextZXOS's
+   M_GETDATE; not reached yet.) */
+wp_status plat_clock_now(plat_datetime *out)
+{
+    (void)out;
+    return WP_UNSUPPORTED;
+}

@@ -42,3 +42,23 @@ void plat_sleep_ms(u32 ms)
 
     Delay((long)(ms * MAC_TICKS_PER_SEC / 1000UL), &final_ticks);
 }
+
+/* The Toolbox clock: GetDateTime's seconds since 1904, local time, split
+   by SecondsToDate (Inside Macintosh: Operating System Utilities). */
+wp_status plat_clock_now(plat_datetime *out)
+{
+    unsigned long secs;
+    DateTimeRec r;
+
+    if (out == NULL) return WP_ERR;
+    GetDateTime(&secs);
+    SecondsToDate(secs, &r);
+    out->year = (u16)r.year;
+    out->month = (u8)r.month;
+    out->day = (u8)r.day;
+    out->hour = (u8)r.hour;
+    out->minute = (u8)r.minute;
+    out->second = (u8)r.second;
+    out->_pad = 0;
+    return WP_OK;
+}

@@ -55,6 +55,7 @@ int main(void)
 {
     (void)rp_conformance_files("", report);
     (void)rp_conformance_clipboard(report);
+    (void)rp_conformance_clock(report);
     (void)dialog_cancel();
     if (g_fails != 0) {
         printf("conformance: %lu failed\n", (unsigned long)g_fails);

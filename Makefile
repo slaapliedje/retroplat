@@ -74,7 +74,7 @@ GEM4XE_SRC   = $(PORTABLE_SRC) backends/atari/dialog_atari.c \
 # build under Wine, wrapped by a script with an iix-clean beside it.
 IIX ?= $(HOME)/dev/gem4xe/ref/iix
 
-.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx check-zx-esp zx-ci zx-esxdos-ci zx-next-ci zx-serial-ci zx-font check-ql ql-ci ql-serial-ci ql-mame-ci check-x11 check-motif check-iigs check-qt check-all clean
+.PHONY: check check-atari check-gem4xe check-amiga check-reaction check-gadtools check-mac check-dos check-unix check-zx check-zx-esp zx-ci zx-esxdos-ci zx-next-ci zx-serial-ci zx-font check-ql ql-ci ql-serial-ci ql-mame-ci check-x11 check-motif check-ft check-efl check-iigs check-qt check-all clean
 
 check:
 	@mkdir -p $(BUILD)/host
@@ -285,29 +285,60 @@ check-motif: check-x11
 	done
 	@echo "check-motif: Motif backend"
 
+# The FreeType backend (drawing and metrics into a pixel buffer, for any
+# modern toolkit), strict C89, and tests/ft_check.c run on it with this
+# machine's own fonts, under the address and undefined-behaviour sanitizers.
+FT_CFLAGS = -Iinclude -Ibackends/ft -Ibackends/host \
+            $(patsubst -I%,-isystem %,$(shell pkg-config --cflags freetype2 fontconfig 2>/dev/null))
+check-ft:
+	@mkdir -p $(BUILD)/ft
+	@for f in backends/ft/*.c; do \
+		$(CC) -std=c89 -pedantic -Wall -Wextra -Werror -O2 $(FT_CFLAGS) \
+			-c $$f -o $(BUILD)/ft/`basename $$f .c`.o || exit 1; \
+	done
+	@$(CC) -std=c89 -pedantic -Wall -Wextra -Werror -g -fsanitize=address,undefined $(FT_CFLAGS) \
+		tests/ft_check.c backends/ft/*.c $(PORTABLE_SRC) backends/host/mem_host.c \
+		backends/unix/file_unix.c $(shell pkg-config --libs freetype2 fontconfig) -o $(BUILD)/ft/ft_check
+	@ASAN_OPTIONS=detect_leaks=0 $(BUILD)/ft/ft_check
+	@echo "check-ft: FreeType backend"
+
+# The EFL backend (dialogs, file selector, clipboard) for an application
+# that draws with backends/ft. GNU C99, which EFL's own headers need.
+check-efl:
+	@mkdir -p $(BUILD)/efl
+	@for f in backends/efl/*.c; do \
+		$(CC) -std=gnu99 -Wall -Wextra -Werror -O2 -Iinclude -Ibackends/efl \
+			$(patsubst -I%,-isystem %,$(shell pkg-config --cflags elementary)) \
+			-c $$f -o $(BUILD)/efl/`basename $$f .c`.o || exit 1; \
+	done
+	@echo "check-efl: EFL backend"
+
 # No IIGS backend yet: this gates the portable half under ORCA/C (16-bit
 # int, 32-bit pointers) so backends/iigs/ is gated from its first file.
 # tools/iigs/orca_check.sh says why it stages flat and runs a control.
 check-iigs:
 	@tools/iigs/orca_check.sh $(IIX) $(PORTABLE_SRC) $(wildcard backends/iigs/*.c)
 
-# An absent cross-toolchain is not a failed gate.
+# An absent cross-toolchain is not a failed gate; a check that fails is
+# (if/else, not "&& ... ||", which called a failure "skipped").
 check-all: check
 	@$(MAKE) check-zx-esp
-	@command -v $(ATARICC) >/dev/null 2>&1 && $(MAKE) check-atari || echo "-- no Atari toolchain, skipped"
-	@test -x $(G4XCC) && test -f $(GEM4XE_SDK)/include/gem.h && $(MAKE) check-gem4xe || echo "-- no Calypsi or gem4xe kit, skipped"
-	@test -x $(AMIGACC) && $(MAKE) check-amiga || echo "-- no Amiga toolchain, skipped"
-	@test -x $(AMIGACC) && $(MAKE) check-reaction || echo "-- no Amiga toolchain, skipped"
-	@test -x $(AMIGACC) && $(MAKE) check-gadtools || echo "-- no Amiga toolchain, skipped"
-	@pkg-config --exists $(QTPKG) && $(MAKE) check-qt || echo "-- no Qt5, skipped"
-	@test -x $(MACCC) && $(MAKE) check-mac || echo "-- no Mac toolchain, skipped"
-	@test -x $(DOSCC) && $(MAKE) check-dos || echo "-- no DOS toolchain, skipped"
-	@echo '#include <curses.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-unix || echo "-- no curses, skipped"
-	@command -v $(ZXCC) >/dev/null 2>&1 && $(MAKE) check-zx || echo "-- no z88dk, skipped"
-	@( $(QLPATH) command -v qcc ) >/dev/null 2>&1 && $(MAKE) check-ql || echo "-- no xtc68 (qcc), skipped"
-	@echo '#include <X11/Xlib.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-x11 || echo "-- no Xlib headers, skipped"
-	@echo '#include <Xm/Xm.h>' | $(CC) -E - >/dev/null 2>&1 && $(MAKE) check-motif || echo "-- no Motif headers, skipped"
-	@test -x $(IIX) && $(MAKE) check-iigs || echo "-- no ORCA/C (Golden Gate iix), skipped"
+	@if command -v $(ATARICC) >/dev/null 2>&1; then $(MAKE) check-atari; else echo "-- no Atari toolchain, skipped"; fi
+	@if test -x $(G4XCC) && test -f $(GEM4XE_SDK)/include/gem.h; then $(MAKE) check-gem4xe; else echo "-- no Calypsi or gem4xe kit, skipped"; fi
+	@if test -x $(AMIGACC); then $(MAKE) check-amiga; else echo "-- no Amiga toolchain, skipped"; fi
+	@if test -x $(AMIGACC); then $(MAKE) check-reaction; else echo "-- no Amiga toolchain, skipped"; fi
+	@if test -x $(AMIGACC); then $(MAKE) check-gadtools; else echo "-- no Amiga toolchain, skipped"; fi
+	@if pkg-config --exists $(QTPKG); then $(MAKE) check-qt; else echo "-- no Qt5, skipped"; fi
+	@if test -x $(MACCC); then $(MAKE) check-mac; else echo "-- no Mac toolchain, skipped"; fi
+	@if test -x $(DOSCC); then $(MAKE) check-dos; else echo "-- no DOS toolchain, skipped"; fi
+	@if echo '#include <curses.h>' | $(CC) -E - >/dev/null 2>&1; then $(MAKE) check-unix; else echo "-- no curses, skipped"; fi
+	@if command -v $(ZXCC) >/dev/null 2>&1; then $(MAKE) check-zx; else echo "-- no z88dk, skipped"; fi
+	@if ( $(QLPATH) command -v qcc ) >/dev/null 2>&1; then $(MAKE) check-ql; else echo "-- no xtc68 (qcc), skipped"; fi
+	@if echo '#include <X11/Xlib.h>' | $(CC) -E - >/dev/null 2>&1; then $(MAKE) check-x11; else echo "-- no Xlib headers, skipped"; fi
+	@if echo '#include <Xm/Xm.h>' | $(CC) -E - >/dev/null 2>&1; then $(MAKE) check-motif; else echo "-- no Motif headers, skipped"; fi
+	@if pkg-config --exists freetype2 fontconfig; then $(MAKE) check-ft; else echo "-- no FreeType or fontconfig, skipped"; fi
+	@if pkg-config --exists elementary; then $(MAKE) check-efl; else echo "-- no EFL, skipped"; fi
+	@if test -x $(IIX); then $(MAKE) check-iigs; else echo "-- no ORCA/C (Golden Gate iix), skipped"; fi
 
 clean:
 	rm -rf $(BUILD)

@@ -44,6 +44,12 @@ Spectrum without writing the same backends again.
                          screen each gives
     backends/x11/        X11 through Xlib: drawing and core-font metrics,
                          X11R4's API (Atari System V, AMIX, any later X)
+    backends/ft/         text and drawing into a plain buffer of 32-bit
+                         pixels, FreeType and fontconfig, for any modern
+                         toolkit
+    backends/efl/        what a program on the Enlightenment libraries adds
+                         to backends/ft: dialogs, a file selector, the
+                         clipboard
     backends/motif/      what a Motif program adds to backends/x11: the
                          dialogs and the clipboard, Motif 1.1's API
     backends/qt/         Qt5 + QPainter (Linux, Windows, macOS)
@@ -69,7 +75,8 @@ than one, which to use is the application's choice.
 | ZX Spectrum | `zx` + `textcell` | its own text screen, dialogs in `textcell` (RetroWP itself does not fit) | -- |
 | Sinclair QL | `ql` + `textcell` | its own text screen, dialogs in `textcell` | -- |
 | AMIX, Atari System V, any X | `unix` + `x11` + `motif` | **Motif**, its 1.1 API: Atari System V's own 1.1; amigaux's 2.3.8 on AMIX (and on ASV through apkg); Open Motif 2.3.8 on Linux | `x11` alone under **Athena** (Xaw) or **Open Look** (OLIT), which AMIX 2.1 as Commodore shipped it has instead of Motif |
-| Linux, Windows, macOS | `qt`, `win32` | none: RetroWP has no shell for these (on Linux it runs as the Motif or terminal version) | Qt; Win32 GDI |
+| Linux with the Enlightenment libraries | `unix` + `ft` + `efl` | **Elementary** (EFL 1.29) | `ft` alone under GTK, SDL or anything else that shows a bitmap |
+| Linux, Windows, macOS | `qt`, `win32` | none: RetroWP has no shell for these (on Linux it runs as the EFL, Motif or terminal version) | Qt; Win32 GDI |
 
 **The Amiga backend has no dialogs; a toolkit set adds them.** Pick the one
 your program's window is made with, and link it beside `backends/amiga`:
@@ -123,6 +130,8 @@ makes it shareable.
     make check-zx       z88dk's zcc (ZX Spectrum)
     make check-ql       xtc68's qcc and C68's runtime (Sinclair QL)
     make check-x11      this machine's cc and Xlib
+    make check-ft       this machine's cc, FreeType and fontconfig, and a run
+    make check-efl      this machine's cc and EFL
     make check-motif    this machine's cc and Motif (with check-x11)
     make check-qt       Qt5 via pkg-config
     make check-iigs     ORCA/C via Golden Gate (portable half, so far)
